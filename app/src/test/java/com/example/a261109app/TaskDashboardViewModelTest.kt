@@ -4,6 +4,7 @@ import com.example.a261109app.model.ActionType
 import com.example.a261109app.model.AppTab
 import com.example.a261109app.model.EyeStatus
 import com.example.a261109app.model.JointStatus
+import com.example.a261109app.model.LogSubTab
 import com.example.a261109app.model.RelaxationStatus
 import com.example.a261109app.model.RestTimerState
 import com.example.a261109app.ui.TaskDashboardViewModel
@@ -44,6 +45,7 @@ class TaskDashboardViewModelTest {
         val state = viewModel.uiState.value
         assertEquals(3, state.tasks.size)
         assertEquals(AppTab.TASKS, state.currentTab)
+        assertEquals(LogSubTab.INPUT_FORM, state.selectedLogSubTab)
         assertTrue(state.isHighContrastMode)
         assertNull(state.lastUndoAction)
         assertEquals(RestTimerState.Idle, state.restTimerState)
@@ -56,6 +58,17 @@ class TaskDashboardViewModelTest {
 
         viewModel.selectTab(AppTab.SETTINGS_LOG)
         assertEquals(AppTab.SETTINGS_LOG, viewModel.uiState.value.currentTab)
+    }
+
+    @Test
+    fun selectLogSubTab_switchesSubTab() {
+        assertEquals(LogSubTab.INPUT_FORM, viewModel.uiState.value.selectedLogSubTab)
+
+        viewModel.selectLogSubTab(LogSubTab.CARD_COMPARISON)
+        assertEquals(LogSubTab.CARD_COMPARISON, viewModel.uiState.value.selectedLogSubTab)
+
+        viewModel.selectLogSubTab(LogSubTab.INPUT_FORM)
+        assertEquals(LogSubTab.INPUT_FORM, viewModel.uiState.value.selectedLogSubTab)
     }
 
     @Test

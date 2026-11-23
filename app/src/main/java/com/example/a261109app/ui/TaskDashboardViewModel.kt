@@ -1,5 +1,6 @@
 package com.example.a261109app.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.a261109app.model.ActionType
@@ -8,10 +9,13 @@ import com.example.a261109app.model.EyeStatus
 import com.example.a261109app.model.FatigueLogEntry
 import com.example.a261109app.model.HealthLogItem
 import com.example.a261109app.model.JointStatus
+import com.example.a261109app.model.LogSubTab
 import com.example.a261109app.model.RelaxationStatus
 import com.example.a261109app.model.RestTimerState
 import com.example.a261109app.model.TaskItem
 import com.example.a261109app.model.UndoAction
+import com.example.a261109app.notification.RestNotificationHelper
+import com.example.a261109app.receiver.RestAlarmScheduler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +29,7 @@ import java.util.Locale
 
 data class TaskDashboardUiState(
     val currentTab: AppTab = AppTab.TASKS,
+    val selectedLogSubTab: LogSubTab = LogSubTab.INPUT_FORM,
     val tasks: List<TaskItem> = emptyList(),
     val healthLogs: List<HealthLogItem> = emptyList(),
     val fatigueHistoryLogs: List<FatigueLogEntry> = emptyList(),
@@ -88,7 +93,7 @@ class TaskDashboardViewModel : ViewModel() {
                 )
             ),
             fatigueHistoryLogs = sampleFatigueLogs,
-            comparisonTargetLog = sampleFatigueLogs.getOrNull(1) // 預設對比昨日
+            comparisonTargetLog = sampleFatigueLogs.getOrNull(1)
         )
     )
     val uiState: StateFlow<TaskDashboardUiState> = _uiState.asStateFlow()
@@ -99,8 +104,14 @@ class TaskDashboardViewModel : ViewModel() {
         _uiState.update { state ->
             state.copy(
                 currentTab = tab,
-                userMessage = "切換分頁至：${tab.title}"
+                userMessage = null
             )
+        }
+    }
+
+    fun selectLogSubTab(subTab: LogSubTab) {
+        _uiState.update { state ->
+            state.copy(selectedLogSubTab = subTab)
         }
     }
 
@@ -131,6 +142,7 @@ class TaskDashboardViewModel : ViewModel() {
             val updatedHistory = listOf(newEntry) + state.fatigueHistoryLogs
             state.copy(
                 fatigueHistoryLogs = updatedHistory,
+                selectedLogSubTab = LogSubTab.CARD_COMPARISON, // 儲存紀錄後自動切換至卡片對比頁籤
                 userMessage = "已儲存今日疲勞日誌紀錄！"
             )
         }
@@ -257,19 +269,26 @@ class TaskDashboardViewModel : ViewModel() {
         _uiState.update { it.copy(restTimerState = RestTimerState.PromptShown) }
     }
 
-    fun postponeRest(minutes: Int = 10) {
+    fun postponeRest(minutes: Int = 10, context: Context? = null) {
         relaxationJob?.cancel()
+        context?.let { ctx ->
+            RestAlarmScheduler.scheduleRestAlarm(ctx, minutes)
+            RestNotificationHelper.dismissNotification(ctx)
+        }
         _uiState.update { state ->
             state.copy(
                 restTimerState = RestTimerState.Idle,
                 restTimeRemainingMinutes = minutes,
-                userMessage = "已為您彈性延後 $minutes 分鐘，請適時放鬆身心"
+                userMessage = "已為您彈性延後 $minutes 分鐘，系統背景提醒已註冊"
             )
         }
     }
 
-    fun start10SecondRelaxationGuide() {
+    fun start10SecondRelaxationGuide(context: Context? = null) {
         relaxationJob?.cancel()
+        context?.let { ctx ->
+            RestNotificationHelper.dismissNotification(ctx)
+        }
         relaxationJob = viewModelScope.launch {
             for (sec in 10 downTo 1) {
                 val instruction = when (sec) {

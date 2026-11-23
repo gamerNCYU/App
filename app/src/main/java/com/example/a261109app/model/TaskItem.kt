@@ -11,6 +11,12 @@ enum class AppTab(
     SETTINGS_LOG("日誌與比較", "極簡單選表單與多日疲勞趨勢對比")
 }
 
+enum class LogSubTab(val title: String) {
+    INPUT_FORM("📋 今日紀錄"),
+    TREND_CHART("📈 7天趨勢圖"),
+    CARD_COMPARISON("📊 卡片對比")
+}
+
 data class TaskItem(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
