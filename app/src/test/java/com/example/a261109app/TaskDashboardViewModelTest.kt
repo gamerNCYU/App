@@ -1,0 +1,150 @@
+package com.example.a261109app
+
+import com.example.a261109app.model.ActionType
+import com.example.a261109app.model.AppTab
+import com.example.a261109app.model.EyeStatus
+import com.example.a261109app.model.JointStatus
+import com.example.a261109app.model.RelaxationStatus
+import com.example.a261109app.model.RestTimerState
+import com.example.a261109app.ui.TaskDashboardViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TaskDashboardViewModelTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+    private lateinit var viewModel: TaskDashboardViewModel
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+        viewModel = TaskDashboardViewModel()
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun initialTasksLoadedCorrectly() {
+        val state = viewModel.uiState.value
+        assertEquals(3, state.tasks.size)
+        assertEquals(AppTab.TASKS, state.currentTab)
+        assertTrue(state.isHighContrastMode)
+        assertNull(state.lastUndoAction)
+        assertEquals(RestTimerState.Idle, state.restTimerState)
+    }
+
+    @Test
+    fun selectTab_switchesCurrentTab() {
+        viewModel.selectTab(AppTab.REST)
+        assertEquals(AppTab.REST, viewModel.uiState.value.currentTab)
+
+        viewModel.selectTab(AppTab.SETTINGS_LOG)
+        assertEquals(AppTab.SETTINGS_LOG, viewModel.uiState.value.currentTab)
+    }
+
+    @Test
+    fun addTask_addsNewTaskAtTop() {
+        viewModel.addTask("測試語音建立新任務")
+
+        val state = viewModel.uiState.value
+        assertEquals(4, state.tasks.size)
+        assertEquals("測試語音建立新任務", state.tasks.first().title)
+        assertEquals("已新增任務：測試語音建立新任務", state.userMessage)
+    }
+
+    @Test
+    fun toggleTaskCompleted_createsUndoAction() {
+        val targetId = viewModel.uiState.value.tasks.first().id
+        viewModel.toggleTaskCompleted(targetId)
+
+        val state = viewModel.uiState.value
+        val updatedTask = state.tasks.first()
+        assertTrue(updatedTask.isCompleted)
+        assertNotNull(state.lastUndoAction)
+        assertEquals(ActionType.COMPLETED, state.lastUndoAction?.actionType)
+
+        // 一鍵復原
+        viewModel.undoLastAction()
+        val restoredState = viewModel.uiState.value
+        assertFalse(restoredState.tasks.first().isCompleted)
+        assertNull(restoredState.lastUndoAction)
+    }
+
+    @Test
+    fun deleteTask_removesTaskAndCanUndo() {
+        val initialSize = viewModel.uiState.value.tasks.size
+        val targetTask = viewModel.uiState.value.tasks.first()
+
+        viewModel.deleteTask(targetTask.id)
+
+        val deletedState = viewModel.uiState.value
+        assertEquals(initialSize - 1, deletedState.tasks.size)
+        assertNotNull(deletedState.lastUndoAction)
+        assertEquals(ActionType.DELETED, deletedState.lastUndoAction?.actionType)
+
+        // 執行復原
+        viewModel.undoLastAction()
+
+        val restoredState = viewModel.uiState.value
+        assertEquals(initialSize, restoredState.tasks.size)
+        assertEquals(targetTask.title, restoredState.tasks.first().title)
+        assertNull(restoredState.lastUndoAction)
+    }
+
+    @Test
+    fun toggleHighContrastMode_switchesModeState() {
+        assertTrue(viewModel.uiState.value.isHighContrastMode)
+
+        viewModel.toggleHighContrastMode()
+        assertFalse(viewModel.uiState.value.isHighContrastMode)
+
+        viewModel.toggleHighContrastMode()
+        assertTrue(viewModel.uiState.value.isHighContrastMode)
+    }
+
+    @Test
+    fun restTimerPostpone_updatesState() {
+        viewModel.triggerRestTimerPrompt()
+        assertEquals(RestTimerState.PromptShown, viewModel.uiState.value.restTimerState)
+
+        viewModel.postponeRest(10)
+        val state = viewModel.uiState.value
+        assertEquals(RestTimerState.Idle, state.restTimerState)
+        assertEquals(10, state.restTimeRemainingMinutes)
+    }
+
+    @Test
+    fun fatigueSingleSelectFormSubmission_andTrendComparison() {
+        viewModel.updateJointStatus(JointStatus.COMFORTABLE)
+        viewModel.updateEyeStatus(EyeStatus.CLEAR)
+        viewModel.updateRelaxationStatus(RelaxationStatus.DONE_MULTIPLE)
+
+        viewModel.submitFatigueLog()
+
+        val state = viewModel.uiState.value
+        val latestLog = state.fatigueHistoryLogs.first()
+        assertEquals(JointStatus.COMFORTABLE, latestLog.jointStatus)
+        assertEquals(EyeStatus.CLEAR, latestLog.eyeStatus)
+        assertEquals(RelaxationStatus.DONE_MULTIPLE, latestLog.relaxationStatus)
+
+        val targetLog = state.fatigueHistoryLogs.last()
+        viewModel.selectComparisonTargetLog(targetLog)
+        assertEquals(targetLog.id, viewModel.uiState.value.comparisonTargetLog?.id)
+    }
+}
