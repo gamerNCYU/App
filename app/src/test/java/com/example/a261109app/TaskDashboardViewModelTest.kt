@@ -46,6 +46,7 @@ class TaskDashboardViewModelTest {
         assertEquals(3, state.tasks.size)
         assertEquals(AppTab.TASKS, state.currentTab)
         assertEquals(LogSubTab.INPUT_FORM, state.selectedLogSubTab)
+        assertTrue(state.isDeletionAlertEnabled)
         assertTrue(state.isHighContrastMode)
         assertNull(state.lastUndoAction)
         assertEquals(RestTimerState.Idle, state.restTimerState)
@@ -56,8 +57,11 @@ class TaskDashboardViewModelTest {
         viewModel.selectTab(AppTab.REST)
         assertEquals(AppTab.REST, viewModel.uiState.value.currentTab)
 
-        viewModel.selectTab(AppTab.SETTINGS_LOG)
-        assertEquals(AppTab.SETTINGS_LOG, viewModel.uiState.value.currentTab)
+        viewModel.selectTab(AppTab.LOG)
+        assertEquals(AppTab.LOG, viewModel.uiState.value.currentTab)
+
+        viewModel.selectTab(AppTab.SETTINGS)
+        assertEquals(AppTab.SETTINGS, viewModel.uiState.value.currentTab)
     }
 
     @Test
@@ -101,6 +105,7 @@ class TaskDashboardViewModelTest {
 
     @Test
     fun deleteTask_removesTaskAndCanUndo() {
+        viewModel.toggleDeletionAlertEnabled(false)
         val initialSize = viewModel.uiState.value.tasks.size
         val targetTask = viewModel.uiState.value.tasks.first()
 
@@ -118,6 +123,20 @@ class TaskDashboardViewModelTest {
         assertEquals(initialSize, restoredState.tasks.size)
         assertEquals(targetTask.title, restoredState.tasks.first().title)
         assertNull(restoredState.lastUndoAction)
+    }
+
+    @Test
+    fun deletionAlertConfirmDialogFlow() {
+        val targetTask = viewModel.uiState.value.tasks.first()
+
+        // 請求刪除會彈出 Dialog
+        viewModel.requestDeleteTask(targetTask.id)
+        assertNotNull(viewModel.uiState.value.taskPendingDeletion)
+
+        // 確認刪除
+        viewModel.confirmDeleteTask()
+        assertNull(viewModel.uiState.value.taskPendingDeletion)
+        assertEquals(2, viewModel.uiState.value.tasks.size)
     }
 
     @Test

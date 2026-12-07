@@ -7,8 +7,9 @@ enum class AppTab(
     val description: String
 ) {
     TASKS("任務看板", "檢視與語音建立工作與健康任務"),
-    REST("休息引導", "無罪惡感彈性休息與 10 秒放鬆引導"),
-    SETTINGS_LOG("日誌與比較", "極簡單選表單與多日疲勞趨勢對比")
+    REST("休息引導", "無罪惡感彈性休息與放鬆引導"),
+    LOG("健康日誌", "極簡單選表單與多日疲勞趨勢對比"),
+    SETTINGS("系統設定", "無障礙與防呆彈窗偏好設定")
 }
 
 enum class LogSubTab(val title: String) {
@@ -73,9 +74,15 @@ data class UndoAction(
 sealed interface RestTimerState {
     data object Idle : RestTimerState
     data object PromptShown : RestTimerState
-    data class RelaxingGuide(
+    data class EyeRestGuide(
         val secondsRemaining: Int,
-        val stepTitle: String,
-        val stepInstruction: String
+        val stepInstruction: String,
+        val isSpeechEnabled: Boolean = true,
+        val isVibrationEnabled: Boolean = true
+    ) : RestTimerState
+    data class JointStretchGuide(
+        val currentStepIndex: Int = 0,
+        val secondsRemaining: Int = 15,
+        val isPaused: Boolean = false
     ) : RestTimerState
 }

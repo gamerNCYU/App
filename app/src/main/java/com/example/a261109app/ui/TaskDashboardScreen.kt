@@ -49,9 +49,13 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -74,6 +78,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -131,15 +136,26 @@ fun AccessibleTaskDashboardRoot(
             uiState = uiState,
             onSelectTab = viewModel::selectTab,
             onSelectLogSubTab = viewModel::selectLogSubTab,
+            onToggleDeletionAlert = viewModel::toggleDeletionAlertEnabled,
             onAddTask = viewModel::addTask,
             onToggleTask = viewModel::toggleTaskCompleted,
-            onDeleteTask = viewModel::deleteTask,
+            onDeleteTask = viewModel::requestDeleteTask,
+            onConfirmDelete = viewModel::confirmDeleteTask,
+            onDismissDelete = viewModel::dismissDeleteDialog,
             onUndoLastAction = viewModel::undoLastAction,
             onDismissUndo = viewModel::dismissUndo,
             onToggleHighContrast = viewModel::toggleHighContrastMode,
             onTriggerRestPrompt = viewModel::triggerRestTimerPrompt,
             onPostponeRest = { mins -> viewModel.postponeRest(mins, context) },
-            onStart10sGuide = { viewModel.start10SecondRelaxationGuide(context) },
+            onStartEyeRest = { viewModel.startEyeRestGuide(context) },
+            onStartJointStretch = { viewModel.startJointStretchGuide(context) },
+            onToggleEyeRestSpeech = viewModel::toggleEyeRestSpeech,
+            onToggleEyeRestVibration = viewModel::toggleEyeRestVibration,
+            onPauseJointStretch = viewModel::pauseJointStretchGuide,
+            onResumeJointStretch = viewModel::resumeJointStretchGuide,
+            onNextJointStretch = viewModel::nextJointStretchStep,
+            onPrevJointStretch = viewModel::prevJointStretchStep,
+            onCancelRestGuide = viewModel::cancelRestGuide,
             onUpdateVoiceInput = viewModel::updateVoiceInputText,
             onCommitVoiceTask = viewModel::commitVoiceTask,
             onUpdateHealthLogInput = viewModel::updateHealthLogInputText,
@@ -160,15 +176,26 @@ fun TaskDashboardScreen(
     uiState: TaskDashboardUiState,
     onSelectTab: (AppTab) -> Unit,
     onSelectLogSubTab: (LogSubTab) -> Unit,
+    onToggleDeletionAlert: (Boolean) -> Unit,
     onAddTask: (String) -> Unit,
     onToggleTask: (String) -> Unit,
     onDeleteTask: (String) -> Unit,
+    onConfirmDelete: () -> Unit,
+    onDismissDelete: () -> Unit,
     onUndoLastAction: () -> Unit,
     onDismissUndo: () -> Unit,
     onToggleHighContrast: () -> Unit,
     onTriggerRestPrompt: () -> Unit,
     onPostponeRest: (Int) -> Unit,
-    onStart10sGuide: () -> Unit,
+    onStartEyeRest: () -> Unit,
+    onStartJointStretch: () -> Unit,
+    onToggleEyeRestSpeech: (Boolean) -> Unit,
+    onToggleEyeRestVibration: (Boolean) -> Unit,
+    onPauseJointStretch: () -> Unit,
+    onResumeJointStretch: () -> Unit,
+    onNextJointStretch: () -> Unit,
+    onPrevJointStretch: () -> Unit,
+    onCancelRestGuide: () -> Unit,
     onUpdateVoiceInput: (String) -> Unit,
     onCommitVoiceTask: () -> Unit,
     onUpdateHealthLogInput: (String) -> Unit,
@@ -365,11 +392,18 @@ fun TaskDashboardScreen(
                     RestTabContent(
                         uiState = uiState,
                         onPostponeRest = onPostponeRest,
-                        onStart10sGuide = onStart10sGuide
+                        onStartEyeRest = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onStartEyeRest()
+                        },
+                        onStartJointStretch = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onStartJointStretch()
+                        }
                     )
                 }
 
-                AppTab.SETTINGS_LOG -> {
+                AppTab.LOG -> {
                     FatigueLogAndComparisonTabContent(
                         uiState = uiState,
                         onSelectLogSubTab = onSelectLogSubTab,
@@ -378,6 +412,20 @@ fun TaskDashboardScreen(
                         onUpdateRelaxationStatus = onUpdateRelaxationStatus,
                         onSubmitFatigueLog = onSubmitFatigueLog,
                         onSelectComparisonTargetLog = onSelectComparisonTargetLog
+                    )
+                }
+
+                AppTab.SETTINGS -> {
+                    SettingsTabContent(
+                        uiState = uiState,
+                        onToggleDeletionAlert = { enabled ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleDeletionAlert(enabled)
+                        },
+                        onToggleHighContrast = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleHighContrast()
+                        }
                     )
                 }
             }
@@ -399,7 +447,7 @@ fun TaskDashboardScreen(
         )
     }
 
-    // 5. 無罪惡感彈性休息引導彈窗
+    // 5. 休息引導彈窗 (眼睛休息非視覺導引 or 關節伸展視覺導引)
     when (val restState = uiState.restTimerState) {
         RestTimerState.PromptShown -> {
             FlexibleRestPromptDialog(
@@ -409,22 +457,107 @@ fun TaskDashboardScreen(
                 },
                 onStartGuide = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onStart10sGuide()
+                    onStartEyeRest()
                 }
             )
         }
 
-        is RestTimerState.RelaxingGuide -> {
-            RelaxationGuideDialog(
+        is RestTimerState.EyeRestGuide -> {
+            EyeRestGuideDialog(
                 guideState = restState,
-                onFinish = {
+                onToggleSpeech = onToggleEyeRestSpeech,
+                onToggleVibration = onToggleEyeRestVibration,
+                onStop = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onPostponeRest(20)
+                    onCancelRestGuide()
+                }
+            )
+        }
+
+        is RestTimerState.JointStretchGuide -> {
+            JointStretchGuideDialog(
+                guideState = restState,
+                onPause = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onPauseJointStretch()
+                },
+                onResume = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onResumeJointStretch()
+                },
+                onNext = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onNextJointStretch()
+                },
+                onPrev = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onPrevJointStretch()
+                },
+                onStop = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onCancelRestGuide()
                 }
             )
         }
 
         RestTimerState.Idle -> { /* 不顯示 */ }
+    }
+
+    // 6. 刪除防呆確認 AlertDialog
+    uiState.taskPendingDeletion?.let { task ->
+        AlertDialog(
+            onDismissRequest = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onDismissDelete()
+            },
+            title = {
+                Text(
+                    text = "⚠️ 刪除防呆確認",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            },
+            text = {
+                Text(
+                    text = "確定要刪除任務「${task.title}」嗎？\n刪除後仍可透過下方通知一鍵復原。",
+                    fontSize = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    lineHeight = 26.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onConfirmDelete()
+                    },
+                    modifier = Modifier.heightIn(min = 56.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("確定刪除", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onDismissDelete()
+                    },
+                    modifier = Modifier.heightIn(min = 56.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("取消", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+            },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        )
     }
 }
 
@@ -710,13 +843,14 @@ fun TasksTabContent(
 }
 
 /**
- * 分頁 2：彈性休息引導 (Rest & Stretch Tab Content)
+ * 分頁 2：彈性休息引導 (Rest & Stretch Tab Content) - 拆分眼睛休息與關節伸展獨立入口
  */
 @Composable
 fun RestTabContent(
     uiState: TaskDashboardUiState,
     onPostponeRest: (Int) -> Unit,
-    onStart10sGuide: () -> Unit
+    onStartEyeRest: () -> Unit,
+    onStartJointStretch: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -744,7 +878,7 @@ fun RestTabContent(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text(
-                        text = "🌱 彈性休息與伸展引導",
+                        text = "🌱 彈性休息與健康引導",
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
@@ -778,13 +912,14 @@ fun RestTabContent(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
+                // 1. 眼睛休息按鈕 (非視覺語音與震動引導)
                 Button(
-                    onClick = onStart10sGuide,
+                    onClick = onStartEyeRest,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 76.dp)
                         .semantics {
-                            contentDescription = "啟動 10 秒眼球放鬆與關節伸展引導按鈕"
+                            contentDescription = "啟動眼睛休息按鈕。支援語音與震動非視覺引導，閉眼即可完成"
                             role = Role.Button
                         },
                     colors = ButtonDefaults.buttonColors(
@@ -794,13 +929,50 @@ fun RestTabContent(
                     shape = RoundedCornerShape(20.dp),
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)
                 ) {
+                    Icon(
+                        imageVector = Icons.Default.Visibility,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = "🧘 啟動 10 秒眼球 / 關節放鬆引導",
-                        fontSize = 22.sp,
+                        text = "👁️ 啟動眼睛休息 (語音與震動非視覺引導)",
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
 
+                // 2. 關節伸展按鈕 (步驟化視覺引導)
+                Button(
+                    onClick = onStartJointStretch,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 76.dp)
+                        .semantics {
+                            contentDescription = "啟動關節伸展按鈕。支援步驟化視覺引導"
+                            role = Role.Button
+                        },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.tertiary,
+                        contentColor = MaterialTheme.colorScheme.onTertiary
+                    ),
+                    shape = RoundedCornerShape(20.dp),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FitnessCenter,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = "💪 啟動關節伸展 (步驟化視覺引導)",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                // 3. 彈性延後 10 分鐘
                 Button(
                     onClick = { onPostponeRest(10) },
                     modifier = Modifier
@@ -811,8 +983,8 @@ fun RestTabContent(
                             role = Role.Button
                         },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.tertiary,
-                        contentColor = MaterialTheme.colorScheme.onTertiary
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ),
                     shape = RoundedCornerShape(20.dp),
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)
@@ -825,31 +997,128 @@ fun RestTabContent(
                 }
             }
         }
+    }
+}
 
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
-                border = BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant),
-                shape = RoundedCornerShape(20.dp)
+/**
+ * 眼睛休息引導彈窗 (非視覺語音與震動引導)
+ */
+@Composable
+fun EyeRestGuideDialog(
+    guideState: RestTimerState.EyeRestGuide,
+    onToggleSpeech: (Boolean) -> Unit,
+    onToggleVibration: (Boolean) -> Unit,
+    onStop: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onStop,
+        properties = DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = true)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(3.dp, MaterialTheme.colorScheme.secondary)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
+                Text(
+                    text = "👁️ 眼睛閉眼休息中",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center
+                )
+
+                Text(
+                    text = "（閉上雙眼，不需看螢幕，請聆聽語音與感受震動）",
+                    fontSize = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                    textAlign = TextAlign.Center
+                )
+
+                LinearProgressIndicator(
+                    progress = { guideState.secondsRemaining / 15f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(16.dp),
+                    color = MaterialTheme.colorScheme.secondary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+
+                Text(
+                    text = "剩餘：${guideState.secondsRemaining} 秒",
+                    fontSize = 36.sp,
+                    fontWeight = FontWeight.Black,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+
+                Text(
+                    text = guideState.stepInstruction,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 28.sp
+                )
+
                 Column(
-                    modifier = Modifier.padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("🔊 語音導引", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Switch(
+                            checked = guideState.isSpeechEnabled,
+                            onCheckedChange = onToggleSpeech,
+                            modifier = Modifier.semantics { contentDescription = "語音導引開關" }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("📳 震動提示", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Switch(
+                            checked = guideState.isVibrationEnabled,
+                            onCheckedChange = onToggleVibration,
+                            modifier = Modifier.semantics { contentDescription = "震動提示開關" }
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = onStop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 68.dp)
+                        .semantics {
+                            contentDescription = "結束眼睛休息按鈕"
+                            role = Role.Button
+                        },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    shape = RoundedCornerShape(20.dp)
                 ) {
                     Text(
-                        text = "💡 10 秒微伸展三步驟秘訣",
+                        text = "結束眼睛休息",
                         fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "1. 第 1-3 秒：雙眼閉上，做一次深呼吸放鬆眼肌。\n2. 第 4-7 秒：輕轉眼球兩圈，張開雙手舒展手指。\n3. 第 8-10 秒：輕甩手腕關節，準備回到工作！",
-                        fontSize = 18.sp,
-                        lineHeight = 28.sp,
-                        color = MaterialTheme.colorScheme.onSurface
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -858,7 +1127,175 @@ fun RestTabContent(
 }
 
 /**
- * 分頁 3：歷史疲勞調節日誌與多日趨勢對比 (Fatigue Log & Multi-Day Comparison)
+ * 關節伸展引導彈窗 (步驟化視覺引導)
+ */
+@Composable
+fun JointStretchGuideDialog(
+    guideState: RestTimerState.JointStretchGuide,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onNext: () -> Unit,
+    onPrev: () -> Unit,
+    onStop: () -> Unit
+) {
+    val stretchSteps = listOf(
+        "第 1 步：頸部輕柔左右側彎（左右各 15 秒，舒緩頸椎僵硬）",
+        "第 2 步：肩膀緩慢向後旋轉（放鬆僵硬肩胛骨肌肉）",
+        "第 3 步：手腕與手指伸展甩動（舒緩手部關節與滑鼠手壓迫）"
+    )
+
+    val currentInstruction = stretchSteps.getOrElse(guideState.currentStepIndex) { "伸展完成" }
+
+    Dialog(
+        onDismissRequest = onStop,
+        properties = DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = true)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(3.dp, MaterialTheme.colorScheme.secondary)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // 標題與步驟分行顯示，避免擁擠
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "💪 關節伸展引導",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "步驟 ${guideState.currentStepIndex + 1} / 3",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.secondary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                LinearProgressIndicator(
+                    progress = { guideState.secondsRemaining / 15f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(14.dp),
+                    color = MaterialTheme.colorScheme.secondary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+
+                Text(
+                    text = "剩餘 ${guideState.secondsRemaining} 秒",
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Black,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text(
+                        text = currentInstruction,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 26.sp,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+
+                // 兩層式按鈕佈局：避免三個按鈕擠在同一行造成文字垂直換行
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = if (guideState.isPaused) onResume else onPause,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.tertiary,
+                            contentColor = MaterialTheme.colorScheme.onTertiary
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(
+                            text = if (guideState.isPaused) "▶ 繼續伸展" else "⏸ 暫停伸展",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onPrev,
+                            enabled = guideState.currentStepIndex > 0,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 56.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text("⬅️ 上一步", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
+
+                        Button(
+                            onClick = onNext,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 56.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = MaterialTheme.colorScheme.onSecondary
+                            ),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(
+                                text = if (guideState.currentStepIndex < 2) "下一步 ➡️" else "完成 ✔️",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = onStop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("結束伸展回到首頁", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+
+
+/**
+ * 分頁 3：健康日誌與比較 (Health Log & Comparison Tab Content)
  */
 @Composable
 fun FatigueLogAndComparisonTabContent(
@@ -1096,49 +1533,47 @@ fun FatigueLogAndComparisonTabContent(
                                             color = trendBadgeColor
                                         )
 
-                                        Row(
+                                        Column(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
+                                            verticalArrangement = Arrangement.spacedBy(16.dp)
                                         ) {
-                                            // 左卡片：今日狀況
+                                            // 上卡片：今日狀況
                                             Card(
-                                                modifier = Modifier.weight(1f),
+                                                modifier = Modifier.fillMaxWidth(),
                                                 colors = CardDefaults.cardColors(
                                                     containerColor = MaterialTheme.colorScheme.surface
                                                 ),
                                                 border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
-                                                shape = RoundedCornerShape(12.dp)
+                                                shape = RoundedCornerShape(16.dp)
                                             ) {
                                                 Column(
-                                                    modifier = Modifier.padding(12.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                    modifier = Modifier.padding(16.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
-                                                    Text("今日紀錄", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                                    Text("關節：${todayLog.jointStatus.label.take(6)}", fontSize = 15.sp)
-                                                    Text("眼睛：${todayLog.eyeStatus.label.take(6)}", fontSize = 15.sp)
-                                                    Text("放鬆：${todayLog.relaxationStatus.label.take(8)}", fontSize = 14.sp)
+                                                    Text("今日紀錄", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                                    Text("關節狀況：${todayLog.jointStatus.label}", fontSize = 16.sp)
+                                                    Text("眼睛疲勞：${todayLog.eyeStatus.label}", fontSize = 16.sp)
+                                                    Text("放鬆感受：${todayLog.relaxationStatus.label}", fontSize = 16.sp)
                                                 }
                                             }
 
-                                            Spacer(modifier = Modifier.width(12.dp))
-
-                                            // 右卡片：選擇之過往日期
+                                            // 下卡片：選擇之過往日期
                                             Card(
-                                                modifier = Modifier.weight(1f),
+                                                modifier = Modifier.fillMaxWidth(),
                                                 colors = CardDefaults.cardColors(
                                                     containerColor = MaterialTheme.colorScheme.surface
                                                 ),
                                                 border = BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant),
-                                                shape = RoundedCornerShape(12.dp)
+                                                shape = RoundedCornerShape(16.dp)
                                             ) {
                                                 Column(
-                                                    modifier = Modifier.padding(12.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                    modifier = Modifier.padding(16.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
-                                                    Text(targetLog.dateLabel, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                                    Text("關節：${targetLog.jointStatus.label.take(6)}", fontSize = 15.sp)
-                                                    Text("眼睛：${targetLog.eyeStatus.label.take(6)}", fontSize = 15.sp)
-                                                    Text("放鬆：${targetLog.relaxationStatus.label.take(8)}", fontSize = 14.sp)
+                                                    Text(targetLog.dateLabel, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                                    Text("關節狀況：${targetLog.jointStatus.label}", fontSize = 16.sp)
+                                                    Text("眼睛疲勞：${targetLog.eyeStatus.label}", fontSize = 16.sp)
+                                                    Text("放鬆感受：${targetLog.relaxationStatus.label}", fontSize = 16.sp)
                                                 }
                                             }
                                         }
@@ -1146,6 +1581,124 @@ fun FatigueLogAndComparisonTabContent(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 分頁 4：系統設定 (Settings Tab Content)
+ */
+@Composable
+fun SettingsTabContent(
+    uiState: TaskDashboardUiState,
+    onToggleDeletionAlert: (Boolean) -> Unit,
+    onToggleHighContrast: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+        contentPadding = PaddingValues(bottom = 32.dp)
+    ) {
+        // 1. 刪除防呆確認開關設定卡片
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                border = BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(24.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "🔔 刪除防呆確認彈窗",
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (uiState.isDeletionAlertEnabled) "已啟用：刪除任務時會跳出確認視窗" else "已停用：點擊刪除將直接移除",
+                            fontSize = 17.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Switch(
+                        checked = uiState.isDeletionAlertEnabled,
+                        onCheckedChange = onToggleDeletionAlert,
+                        modifier = Modifier.semantics {
+                            contentDescription = "刪除防呆確認彈窗開關。目前${if (uiState.isDeletionAlertEnabled) "已開啟" else "已關閉"}"
+                        }
+                    )
+                }
+            }
+        }
+
+        // 2. 無障礙色彩主題設定卡片
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                border = BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(24.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "🌓 無障礙色彩主題",
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (uiState.isHighContrastMode) "戶外高對比模式 (藍黑/天藍)" else "護眼暖色模式 (大地棕/燕麥白)",
+                            fontSize = 17.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                        )
+                    }
+
+                    Button(
+                        onClick = onToggleHighContrast,
+                        modifier = Modifier
+                            .heightIn(min = 64.dp)
+                            .semantics {
+                                contentDescription = "切換無障礙色彩主題按鈕"
+                                role = Role.Button
+                            },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.secondary,
+                            contentColor = MaterialTheme.colorScheme.onSecondary
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = if (uiState.isHighContrastMode) "切換暖色" else "切換高對比",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -1522,7 +2075,7 @@ fun SingleSelectOptionCard(
 }
 
 /**
- * 底部無障礙導覽列 (Bottom Navigation Bar)
+ * 底部無障礙導覽列 (Bottom Navigation Bar - 4大分頁)
  */
 @Composable
 fun AccessibleBottomNavigationBar(
@@ -1548,7 +2101,8 @@ fun AccessibleBottomNavigationBar(
                 val icon = when (tab) {
                     AppTab.TASKS -> Icons.AutoMirrored.Filled.List
                     AppTab.REST -> Icons.Default.Timer
-                    AppTab.SETTINGS_LOG -> Icons.Default.Edit
+                    AppTab.LOG -> Icons.Default.Edit
+                    AppTab.SETTINGS -> Icons.Default.Settings
                 }
 
                 NavigationBarItem(
@@ -1571,7 +2125,7 @@ fun AccessibleBottomNavigationBar(
                     label = {
                         Text(
                             text = tab.title,
-                            fontSize = 16.sp,
+                            fontSize = 15.sp,
                             fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold
                         )
                     },
@@ -1939,7 +2493,7 @@ fun FlexibleRestPromptDialog(
                             .fillMaxWidth()
                             .heightIn(min = 72.dp)
                             .semantics {
-                                contentDescription = "進行 10 秒眼球放鬆與關節伸展引導按鈕"
+                                contentDescription = "進行眼睛休息與關節伸展引導按鈕"
                                 role = Role.Button
                             },
                         colors = ButtonDefaults.buttonColors(
@@ -1950,7 +2504,7 @@ fun FlexibleRestPromptDialog(
                         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)
                     ) {
                         Text(
-                            text = "🧘 10 秒眼球 / 關節放鬆引導",
+                            text = "👁️ 開始眼睛與關節放鬆",
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -1962,7 +2516,7 @@ fun FlexibleRestPromptDialog(
                             .fillMaxWidth()
                             .heightIn(min = 72.dp)
                             .semantics {
-                                contentDescription = "彈性延後 10 分鐘休息按鈕"
+                                contentDescription = "彈性延後 10 分鐘按鈕"
                                 role = Role.Button
                             },
                         colors = ButtonDefaults.buttonColors(
@@ -1978,92 +2532,6 @@ fun FlexibleRestPromptDialog(
                             fontWeight = FontWeight.Bold
                         )
                     }
-                }
-            }
-        }
-    }
-}
-
-/**
- * 10 秒微放鬆引導畫面
- */
-@Composable
-fun RelaxationGuideDialog(
-    guideState: RestTimerState.RelaxingGuide,
-    onFinish: () -> Unit
-) {
-    Dialog(
-        onDismissRequest = onFinish,
-        properties = DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = false)
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(24.dp)
-            ) {
-                Text(
-                    text = guideState.stepTitle,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    textAlign = TextAlign.Center
-                )
-
-                LinearProgressIndicator(
-                    progress = { guideState.secondsRemaining / 10f },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(16.dp),
-                    color = MaterialTheme.colorScheme.secondary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
-                )
-
-                Text(
-                    text = "剩餘：${guideState.secondsRemaining} 秒",
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Black,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-
-                Text(
-                    text = guideState.stepInstruction,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 28.sp
-                )
-
-                Button(
-                    onClick = onFinish,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 68.dp)
-                        .semantics {
-                            contentDescription = "結束放鬆引導按鈕"
-                            role = Role.Button
-                        },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.secondary,
-                        contentColor = MaterialTheme.colorScheme.onSecondary
-                    ),
-                    shape = RoundedCornerShape(20.dp)
-                ) {
-                    Text(
-                        text = "完成放鬆回到看板",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
-                    )
                 }
             }
         }
@@ -2182,15 +2650,26 @@ fun TaskDashboardPreview() {
             uiState = sampleUiState,
             onSelectTab = {},
             onSelectLogSubTab = {},
+            onToggleDeletionAlert = {},
             onAddTask = {},
             onToggleTask = {},
-            onDeleteTask = {},
+            onDeleteTask = { _ -> },
+            onConfirmDelete = {},
+            onDismissDelete = {},
             onUndoLastAction = {},
             onDismissUndo = {},
             onToggleHighContrast = {},
             onTriggerRestPrompt = {},
             onPostponeRest = {},
-            onStart10sGuide = {},
+            onStartEyeRest = {},
+            onStartJointStretch = {},
+            onToggleEyeRestSpeech = {},
+            onToggleEyeRestVibration = {},
+            onPauseJointStretch = {},
+            onResumeJointStretch = {},
+            onNextJointStretch = {},
+            onPrevJointStretch = {},
+            onCancelRestGuide = {},
             onUpdateVoiceInput = {},
             onCommitVoiceTask = {},
             onUpdateHealthLogInput = {},

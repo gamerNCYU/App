@@ -7,63 +7,79 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 /**
- * 1. 護眼暖色模式 (Soft Warm / Earth Tone Mode)
- * - 適用：室內、高度近視與眼睛易疲勞者
- * - 配色：暖大地棕、溫暖燕麥米白背景、琥珀橙麥克風、鼠尾草綠放鬆卡片
+ * 1. 室外模式 (Outdoor / Warm Light Theme) - 暖色調大地色系
+ *    - 主背景：#FFF8EF
+ *    - 卡片背景：#FFFFFF
+ *    - 次要背景：#F3E2CF
+ *    - 主要文字：#24211D
+ *    - 次要文字：#62584E
+ *    - 主要按鈕：#8A4B16
+ *    - 按鈕文字：#FFFFFF
+ *    - 強調色：#D97724
+ *    - 邊框：#B9A28B
  */
 val SoftWarmEarthColorScheme = lightColorScheme(
-    primary = EarthBrownPrimary,
-    onPrimary = EarthBrownOnPrimary,
-    primaryContainer = EarthPrimaryContainer,
-    onPrimaryContainer = EarthOnPrimaryContainer,
-    secondary = EarthAmberSecondary,
-    onSecondary = EarthOnSecondary,
-    secondaryContainer = EarthSecondaryContainer,
-    onSecondaryContainer = EarthOnSecondaryContainer,
-    tertiary = EarthSageTertiary,
-    onTertiary = EarthOnTertiary,
-    tertiaryContainer = EarthTertiaryContainer,
-    onTertiaryContainer = EarthOnTertiaryContainer,
-    background = EarthBackground,
-    onBackground = EarthOnBackground,
-    surface = EarthSurface,
-    onSurface = EarthOnSurface,
-    surfaceVariant = EarthSurfaceVariant,
-    onSurfaceVariant = EarthOnSurfaceVariant,
-    outline = Color(0xFF8D7A6E),
-    outlineVariant = Color(0xFFD6C7B8),
-    error = EarthError,
-    onError = EarthOnError,
+    primary = OutdoorLightPrimary,
+    onPrimary = OutdoorLightOnPrimary,
+    primaryContainer = OutdoorLightSurfaceVariant,
+    onPrimaryContainer = OutdoorLightOnBackground,
+    secondary = OutdoorLightSecondary,
+    onSecondary = OutdoorLightOnSecondary,
+    secondaryContainer = OutdoorLightSurfaceVariant,
+    onSecondaryContainer = OutdoorLightOnBackground,
+    tertiary = OutdoorLightSecondary,
+    onTertiary = OutdoorLightOnSecondary,
+    tertiaryContainer = OutdoorLightSurfaceVariant,
+    onTertiaryContainer = OutdoorLightOnBackground,
+    background = OutdoorLightBackground,
+    onBackground = OutdoorLightOnBackground,
+    surface = OutdoorLightSurface,
+    onSurface = OutdoorLightOnSurface,
+    surfaceVariant = OutdoorLightSurfaceVariant,
+    onSurfaceVariant = OutdoorLightOnSurfaceVariant,
+    outline = OutdoorLightOutline,
+    outlineVariant = OutdoorLightOutline,
+    error = Color(0xFFB91C1C),
+    onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFEE2E2),
     onErrorContainer = Color(0xFF991B1B)
 )
 
 /**
- * 2. 高對比戶外模式 (High-Contrast Non-Glare Outdoor Mode)
- * - 適用：老花眼、戶外陽光下、低視力者 (嚴禁刺眼電光黃)
- * - 配色：深夜藍黑(#121824)背景、象牙白(#F8F9FA)標題、柔和天藍(#38BDF8)與溫潤薑黃(#F59E0B)
+ * 2. 室內模式 (Indoor / Cool Dark Theme) - 深藍灰與冷色系
+ *    - 主背景：#101827
+ *    - 卡片背景：#1B2638
+ *    - 次要背景：#24334A
+ *    - 主要文字：#F4F7FB
+ *    - 次要文字：#C1CCDA
+ *    - 主要按鈕：#42C7F5
+ *    - 按鈕文字：#082638
+ *    - 強調色：#FFC15A
+ *    - 邊框：#42536B
  */
 val HighContrastOutdoorColorScheme = darkColorScheme(
-    primary = OutdoorPrimary,
-    onPrimary = OutdoorOnPrimary,
-    primaryContainer = OutdoorPrimaryContainer,
-    onPrimaryContainer = OutdoorOnPrimaryContainer,
-    secondary = OutdoorSkySecondary,
-    onSecondary = OutdoorOnSecondary,
-    secondaryContainer = OutdoorSecondaryContainer,
-    onSecondaryContainer = OutdoorOnSecondaryContainer,
-    tertiary = OutdoorAmberTertiary,
-    onTertiary = OutdoorOnTertiary,
-    background = OutdoorNightBackground,
-    onBackground = OutdoorOnBackground,
-    surface = OutdoorSurface,
-    onSurface = OutdoorOnSurface,
-    surfaceVariant = OutdoorSurfaceVariant,
-    onSurfaceVariant = OutdoorOnSurfaceVariant,
-    outline = OutdoorSkySecondary,
-    outlineVariant = Color(0xFF2A364F),
-    error = OutdoorError,
-    onError = OutdoorOnError,
+    primary = IndoorDarkPrimary,
+    onPrimary = IndoorDarkOnPrimary,
+    primaryContainer = IndoorDarkSurfaceVariant,
+    onPrimaryContainer = IndoorDarkOnBackground,
+    secondary = IndoorDarkSecondary,
+    onSecondary = IndoorDarkOnSecondary,
+    secondaryContainer = IndoorDarkSurfaceVariant,
+    onSecondaryContainer = IndoorDarkOnBackground,
+    tertiary = IndoorDarkSecondary,
+    onTertiary = IndoorDarkOnSecondary,
+    tertiaryContainer = IndoorDarkSurfaceVariant,
+    onTertiaryContainer = IndoorDarkOnBackground,
+    background = IndoorDarkBackground,
+    onBackground = IndoorDarkOnBackground,
+    surface = IndoorDarkSurface,
+    onSurface = IndoorDarkOnSurface,
+    surfaceVariant = IndoorDarkSurfaceVariant,
+    onSurfaceVariant = IndoorDarkOnSurfaceVariant,
+    outline = IndoorDarkOutline,
+    outlineVariant = IndoorDarkOutline,
+    error = Color(0xFFF87171),
+    onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFF450A0A),
     onErrorContainer = Color(0xFFFCA5A5)
 )

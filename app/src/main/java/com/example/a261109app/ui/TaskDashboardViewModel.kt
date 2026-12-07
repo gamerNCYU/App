@@ -1,6 +1,9 @@
 package com.example.a261109app.ui
 
 import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.speech.tts.TextToSpeech
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.a261109app.model.ActionType
@@ -43,7 +46,9 @@ data class TaskDashboardUiState(
     val restTimeRemainingMinutes: Int = 20,
     val voiceInputText: String = "",
     val healthLogInputText: String = "",
-    val userMessage: String? = null
+    val userMessage: String? = null,
+    val isDeletionAlertEnabled: Boolean = true, // 是否啟用刪除防呆 AlertDialog 開關
+    val taskPendingDeletion: TaskItem? = null // 等待確認刪除的任務物件
 )
 
 class TaskDashboardViewModel : ViewModel() {
@@ -99,6 +104,44 @@ class TaskDashboardViewModel : ViewModel() {
     val uiState: StateFlow<TaskDashboardUiState> = _uiState.asStateFlow()
 
     private var relaxationJob: Job? = null
+    private var tts: TextToSpeech? = null
+    private var isTtsInitialized = false
+
+    fun initTts(context: Context) {
+        if (tts == null) {
+            tts = TextToSpeech(context.applicationContext) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    tts?.language = Locale.TRADITIONAL_CHINESE
+                    isTtsInitialized = true
+                }
+            }
+        }
+    }
+
+    private fun speak(text: String, isEnabled: Boolean) {
+        if (isEnabled && isTtsInitialized) {
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, null)
+        }
+    }
+
+    private fun vibrateDevice(context: Context, isEnabled: Boolean) {
+        if (!isEnabled) return
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as android.os.VibratorManager
+                vm.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as android.os.Vibrator
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(300, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(300)
+            }
+        } catch (_: Exception) {}
+    }
 
     fun selectTab(tab: AppTab) {
         _uiState.update { state ->
@@ -112,6 +155,15 @@ class TaskDashboardViewModel : ViewModel() {
     fun selectLogSubTab(subTab: LogSubTab) {
         _uiState.update { state ->
             state.copy(selectedLogSubTab = subTab)
+        }
+    }
+
+    fun toggleDeletionAlertEnabled(enabled: Boolean) {
+        _uiState.update { state ->
+            state.copy(
+                isDeletionAlertEnabled = enabled,
+                userMessage = if (enabled) "已啟用刪除防呆確認視窗" else "已停用刪除防呆確認視窗"
+            )
         }
     }
 
@@ -198,26 +250,49 @@ class TaskDashboardViewModel : ViewModel() {
         }
     }
 
-    fun deleteTask(taskId: String) {
+    fun requestDeleteTask(taskId: String) {
         val currentTasks = _uiState.value.tasks
-        val index = currentTasks.indexOfFirst { it.id == taskId }
+        val task = currentTasks.firstOrNull { it.id == taskId } ?: return
+
+        if (_uiState.value.isDeletionAlertEnabled) {
+            _uiState.update { it.copy(taskPendingDeletion = task) }
+        } else {
+            executeDeleteTask(task)
+        }
+    }
+
+    fun deleteTask(taskId: String) {
+        requestDeleteTask(taskId)
+    }
+
+    fun confirmDeleteTask() {
+        val task = _uiState.value.taskPendingDeletion ?: return
+        _uiState.update { it.copy(taskPendingDeletion = null) }
+        executeDeleteTask(task)
+    }
+
+    fun dismissDeleteDialog() {
+        _uiState.update { it.copy(taskPendingDeletion = null) }
+    }
+
+    private fun executeDeleteTask(task: TaskItem) {
+        val currentTasks = _uiState.value.tasks
+        val index = currentTasks.indexOfFirst { it.id == task.id }
         if (index == -1) return
 
-        val deletedTask = currentTasks[index]
-        val updatedList = currentTasks.filterNot { it.id == taskId }
-
+        val updatedList = currentTasks.filterNot { it.id == task.id }
         val undoAction = UndoAction(
-            task = deletedTask,
+            task = task,
             originalIndex = index,
             actionType = ActionType.DELETED,
-            message = "復原刪除：${deletedTask.title}"
+            message = "復原刪除：${task.title}"
         )
 
         _uiState.update { state ->
             state.copy(
                 tasks = updatedList,
                 lastUndoAction = undoAction,
-                userMessage = "已刪除任務：${deletedTask.title}"
+                userMessage = "已刪除任務：${task.title}"
             )
         }
     }
@@ -271,6 +346,7 @@ class TaskDashboardViewModel : ViewModel() {
 
     fun postponeRest(minutes: Int = 10, context: Context? = null) {
         relaxationJob?.cancel()
+        try { tts?.stop() } catch (_: Exception) {}
         context?.let { ctx ->
             RestAlarmScheduler.scheduleRestAlarm(ctx, minutes)
             RestNotificationHelper.dismissNotification(ctx)
@@ -284,38 +360,193 @@ class TaskDashboardViewModel : ViewModel() {
         }
     }
 
-    fun start10SecondRelaxationGuide(context: Context? = null) {
+    // 1. 眼睛休息 (非視覺語音與震動引導)
+    fun startEyeRestGuide(context: Context, isSpeechEnabled: Boolean = true, isVibrationEnabled: Boolean = true) {
+        initTts(context)
         relaxationJob?.cancel()
-        context?.let { ctx ->
-            RestNotificationHelper.dismissNotification(ctx)
-        }
+        try { tts?.stop() } catch (_: Exception) {}
+        RestNotificationHelper.dismissNotification(context)
+
         relaxationJob = viewModelScope.launch {
-            for (sec in 10 downTo 1) {
+            speak("開始眼睛閉眼休息。請閉上雙眼，放鬆眼部肌肉，聆聽引導。", isSpeechEnabled)
+            vibrateDevice(context, isVibrationEnabled)
+
+            for (sec in 15 downTo 1) {
                 val instruction = when (sec) {
-                    in 8..10 -> "第 1-3 秒：雙眼平視閉上，做一次深呼吸..."
-                    in 4..7 -> "第 4-7 秒：順時針轉動眼球兩圈，張開雙手伸展關節..."
-                    else -> "第 8-10 秒：放鬆手腕輕輕甩動，深吐氣準備回到工作！"
+                    in 11..15 -> "第 1-5 秒：深呼吸，讓眼球完全放鬆，沉浸在黑暗中。"
+                    in 6..10 -> "第 6-10 秒：想像遠方綠意，放鬆眉心與太陽穴。"
+                    else -> "最後 5 秒：準備輕輕睜開雙眼，迎接清晰視野。"
+                }
+
+                if (sec == 10 || sec == 5) {
+                    speak(instruction, isSpeechEnabled)
+                    vibrateDevice(context, isVibrationEnabled)
                 }
 
                 _uiState.update { state ->
                     state.copy(
-                        restTimerState = RestTimerState.RelaxingGuide(
+                        restTimerState = RestTimerState.EyeRestGuide(
                             secondsRemaining = sec,
-                            stepTitle = "10 秒眼球放鬆 / 關節伸展引導",
-                            stepInstruction = instruction
+                            stepInstruction = instruction,
+                            isSpeechEnabled = isSpeechEnabled,
+                            isVibrationEnabled = isVibrationEnabled
                         )
                     )
                 }
                 delay(1000L)
             }
 
+            speak("眼睛休息時間到，雙眼已恢復清新。", isSpeechEnabled)
+            vibrateDevice(context, isVibrationEnabled)
+
             _uiState.update { state ->
                 state.copy(
                     restTimerState = RestTimerState.Idle,
                     restTimeRemainingMinutes = 20,
-                    userMessage = "太棒了！10 秒放鬆引導已完成，身心更加舒暢"
+                    userMessage = "👁️ 眼睛休息已完成，雙眼恢復舒適清晰！"
                 )
             }
+        }
+    }
+
+    fun toggleEyeRestSpeech(enabled: Boolean) {
+        _uiState.update { state ->
+            val current = state.restTimerState
+            if (current is RestTimerState.EyeRestGuide) {
+                state.copy(restTimerState = current.copy(isSpeechEnabled = enabled))
+            } else state
+        }
+    }
+
+    fun toggleEyeRestVibration(enabled: Boolean) {
+        _uiState.update { state ->
+            val current = state.restTimerState
+            if (current is RestTimerState.EyeRestGuide) {
+                state.copy(restTimerState = current.copy(isVibrationEnabled = enabled))
+            } else state
+        }
+    }
+
+    // 2. 關節伸展 (視覺步驟化引導)
+    private val stretchSteps = listOf(
+        "第 1 步：頸部輕柔左右側彎（左右各 15 秒，舒緩頸椎僵硬）",
+        "第 2 步：肩膀緩慢向後旋轉（放鬆僵硬肩胛骨肌肉）",
+        "第 3 步：手腕與手指伸展甩動（舒緩手部關節與滑鼠手壓迫）"
+    )
+
+    fun startJointStretchGuide(context: Context? = null) {
+        relaxationJob?.cancel()
+        try { tts?.stop() } catch (_: Exception) {}
+        context?.let { ctx -> RestNotificationHelper.dismissNotification(ctx) }
+
+        relaxationJob = viewModelScope.launch {
+            _uiState.update { state ->
+                state.copy(
+                    restTimerState = RestTimerState.JointStretchGuide(
+                        currentStepIndex = 0,
+                        secondsRemaining = 15,
+                        isPaused = false
+                    )
+                )
+            }
+
+            while (true) {
+                delay(1000L)
+                val current = _uiState.value.restTimerState
+                if (current is RestTimerState.JointStretchGuide && !current.isPaused) {
+                    if (current.secondsRemaining > 1) {
+                        _uiState.update {
+                            it.copy(restTimerState = current.copy(secondsRemaining = current.secondsRemaining - 1))
+                        }
+                    } else {
+                        if (current.currentStepIndex < stretchSteps.size - 1) {
+                            _uiState.update {
+                                it.copy(
+                                    restTimerState = current.copy(
+                                        currentStepIndex = current.currentStepIndex + 1,
+                                        secondsRemaining = 15,
+                                        isPaused = false
+                                    )
+                                )
+                            }
+                        } else {
+                            _uiState.update {
+                                it.copy(
+                                    restTimerState = RestTimerState.Idle,
+                                    restTimeRemainingMinutes = 20,
+                                    userMessage = "💪 關節伸展所有步驟已圓滿完成！"
+                                )
+                            }
+                            break
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun pauseJointStretchGuide() {
+        _uiState.update { state ->
+            val current = state.restTimerState
+            if (current is RestTimerState.JointStretchGuide) {
+                state.copy(restTimerState = current.copy(isPaused = true))
+            } else state
+        }
+    }
+
+    fun resumeJointStretchGuide() {
+        _uiState.update { state ->
+            val current = state.restTimerState
+            if (current is RestTimerState.JointStretchGuide) {
+                state.copy(restTimerState = current.copy(isPaused = false))
+            } else state
+        }
+    }
+
+    fun nextJointStretchStep() {
+        val current = _uiState.value.restTimerState
+        if (current is RestTimerState.JointStretchGuide) {
+            if (current.currentStepIndex < stretchSteps.size - 1) {
+                _uiState.update {
+                    it.copy(
+                        restTimerState = current.copy(
+                            currentStepIndex = current.currentStepIndex + 1,
+                            secondsRemaining = 15
+                        )
+                    )
+                }
+            } else {
+                cancelRestGuide()
+            }
+        }
+    }
+
+    fun prevJointStretchStep() {
+        val current = _uiState.value.restTimerState
+        if (current is RestTimerState.JointStretchGuide) {
+            if (current.currentStepIndex > 0) {
+                _uiState.update {
+                    it.copy(
+                        restTimerState = current.copy(
+                            currentStepIndex = current.currentStepIndex - 1,
+                            secondsRemaining = 15
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelRestGuide() {
+        relaxationJob?.cancel()
+        try {
+            tts?.stop()
+        } catch (_: Exception) {}
+        _uiState.update {
+            it.copy(
+                restTimerState = RestTimerState.Idle,
+                userMessage = "已取消休息引導活動"
+            )
         }
     }
 
@@ -357,7 +588,7 @@ class TaskDashboardViewModel : ViewModel() {
     fun deleteHealthLog(id: String) {
         _uiState.update { state ->
             state.copy(
-                healthLogs = state.healthLogs.filterNot { it.id == id },
+                healthLogs = state.healthLogs.filterNot { id == it.id },
                 userMessage = "已刪除該筆健康日誌"
             )
         }
