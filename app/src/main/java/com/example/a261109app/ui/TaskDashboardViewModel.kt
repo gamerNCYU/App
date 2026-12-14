@@ -234,17 +234,11 @@ class TaskDashboardViewModel : ViewModel() {
         updatedList[index] = updatedTask
 
         val actionMsg = if (updatedTask.isCompleted) "已標示完成：${oldTask.title}" else "已取消完成：${oldTask.title}"
-        val undoAction = UndoAction(
-            task = oldTask,
-            originalIndex = index,
-            actionType = ActionType.COMPLETED,
-            message = "復原任務狀態：${oldTask.title}"
-        )
 
+        // 按下打勾不再產生大大的 Undo 防呆提醒，直接更新狀態
         _uiState.update { state ->
             state.copy(
                 tasks = updatedList,
-                lastUndoAction = undoAction,
                 userMessage = actionMsg
             )
         }
@@ -403,7 +397,7 @@ class TaskDashboardViewModel : ViewModel() {
                 state.copy(
                     restTimerState = RestTimerState.Idle,
                     restTimeRemainingMinutes = 20,
-                    userMessage = "👁️ 眼睛休息已完成，雙眼恢復舒適清晰！"
+                    userMessage = "眼睛休息已完成，雙眼恢復舒適清晰！"
                 )
             }
         }
@@ -462,7 +456,7 @@ class TaskDashboardViewModel : ViewModel() {
                         if (current.currentStepIndex < stretchSteps.size - 1) {
                             _uiState.update {
                                 it.copy(
-                                    restTimerState = current.copy(
+                                    restTimerState = RestTimerState.JointStretchGuide(
                                         currentStepIndex = current.currentStepIndex + 1,
                                         secondsRemaining = 15,
                                         isPaused = false
@@ -474,7 +468,7 @@ class TaskDashboardViewModel : ViewModel() {
                                 it.copy(
                                     restTimerState = RestTimerState.Idle,
                                     restTimeRemainingMinutes = 20,
-                                    userMessage = "💪 關節伸展所有步驟已圓滿完成！"
+                                    userMessage = "關節伸展所有步驟已圓滿完成！"
                                 )
                             }
                             break

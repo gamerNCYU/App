@@ -86,21 +86,14 @@ class TaskDashboardViewModelTest {
     }
 
     @Test
-    fun toggleTaskCompleted_createsUndoAction() {
+    fun toggleTaskCompleted_updatesCompletionStatusWithoutUndo() {
         val targetId = viewModel.uiState.value.tasks.first().id
         viewModel.toggleTaskCompleted(targetId)
 
         val state = viewModel.uiState.value
         val updatedTask = state.tasks.first()
         assertTrue(updatedTask.isCompleted)
-        assertNotNull(state.lastUndoAction)
-        assertEquals(ActionType.COMPLETED, state.lastUndoAction?.actionType)
-
-        // 一鍵復原
-        viewModel.undoLastAction()
-        val restoredState = viewModel.uiState.value
-        assertFalse(restoredState.tasks.first().isCompleted)
-        assertNull(restoredState.lastUndoAction)
+        assertNull(state.lastUndoAction)
     }
 
     @Test
