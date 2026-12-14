@@ -55,25 +55,25 @@ class TaskDashboardViewModel : ViewModel() {
 
     private val sampleFatigueLogs = listOf(
         FatigueLogEntry(
-            dateLabel = "今日 11/09",
+            dateLabel = "今日 12/14",
             jointStatus = JointStatus.MILD_FATIGUE,
             eyeStatus = EyeStatus.DRY_TIRED,
             relaxationStatus = RelaxationStatus.DONE_ONCE
         ),
         FatigueLogEntry(
-            dateLabel = "昨日 11/08",
+            dateLabel = "昨日 12/13",
             jointStatus = JointStatus.SORE_PAIN,
             eyeStatus = EyeStatus.IRRITATED,
             relaxationStatus = RelaxationStatus.NONE
         ),
         FatigueLogEntry(
-            dateLabel = "前日 11/07",
+            dateLabel = "前日 12/12",
             jointStatus = JointStatus.COMFORTABLE,
             eyeStatus = EyeStatus.CLEAR,
             relaxationStatus = RelaxationStatus.DONE_MULTIPLE
         ),
         FatigueLogEntry(
-            dateLabel = "上週三 11/02",
+            dateLabel = "上週三 12/07",
             jointStatus = JointStatus.SORE_PAIN,
             eyeStatus = EyeStatus.DRY_TIRED,
             relaxationStatus = RelaxationStatus.NONE
@@ -90,11 +90,11 @@ class TaskDashboardViewModel : ViewModel() {
             healthLogs = listOf(
                 HealthLogItem(
                     note = "今日右手腕關節微痠，已做 10 秒伸展放鬆",
-                    timestampFormatted = "11/09 10:30"
+                    timestampFormatted = "12/14 10:30"
                 ),
                 HealthLogItem(
                     note = "眼睛疲勞度 3 顆星，適度溫敷",
-                    timestampFormatted = "11/09 09:15"
+                    timestampFormatted = "12/14 09:15"
                 )
             ),
             fatigueHistoryLogs = sampleFatigueLogs,

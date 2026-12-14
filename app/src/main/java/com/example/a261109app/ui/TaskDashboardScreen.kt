@@ -1988,7 +1988,7 @@ fun MonthlyFatigueHeatmapCard(logs: List<FatigueLogEntry>) {
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column {
-                Text(text = "11 月身體疲勞熱力日曆", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text(text = "12 月身體疲勞熱力日曆", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(text = "顏色越深代表當日疲勞指數越高，點擊方塊可檢視該日紀錄", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
             }
@@ -1997,8 +1997,8 @@ fun MonthlyFatigueHeatmapCard(logs: List<FatigueLogEntry>) {
                     Text(text = day, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
                 }
             }
-            val daysInMonth = 30
-            val startDayOffset = 5
+            val daysInMonth = 31
+            val startDayOffset = 1
             val totalCells = ((daysInMonth + startDayOffset + 6) / 7) * 7
             val context = LocalContext.current
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2008,14 +2008,14 @@ fun MonthlyFatigueHeatmapCard(logs: List<FatigueLogEntry>) {
                             val dayIndex = week * 7 + col - startDayOffset + 1
                             val isValidDay = dayIndex in 1..daysInMonth
                             if (isValidDay) {
-                                val dateStr = String.format(Locale.getDefault(), "11/%02d", dayIndex)
+                                val dateStr = String.format(Locale.getDefault(), "12/%02d", dayIndex)
                                 val matchingLog = logs.firstOrNull { it.dateLabel.contains(dateStr) }
                                 val score = matchingLog?.totalFatigueScore ?: when (dayIndex) {
-                                    2 -> 5
-                                    7 -> 2
-                                    8 -> 6
-                                    9 -> 4
-                                    23 -> 4
+                                    3 -> 5
+                                    7 -> 4
+                                    12 -> 2
+                                    13 -> 6
+                                    14 -> 4
                                     else -> 0
                                 }
                                 val cellColor = when {
@@ -2033,9 +2033,9 @@ fun MonthlyFatigueHeatmapCard(logs: List<FatigueLogEntry>) {
                                 Surface(
                                     onClick = {
                                         val msg = if (matchingLog != null) {
-                                            "11月${dayIndex}日紀錄：關節(${matchingLog.jointStatus.label.take(4)}), 眼睛(${matchingLog.eyeStatus.label.take(4)}), 總分${score}分"
+                                            "12月${dayIndex}日紀錄：關節(${matchingLog.jointStatus.label.take(4)}), 眼睛(${matchingLog.eyeStatus.label.take(4)}), 總分${score}分"
                                         } else {
-                                            "11月${dayIndex}日：無詳細日誌紀錄 (預估疲勞指數 ${score}分)"
+                                            "12月${dayIndex}日：無詳細日誌紀錄 (預估疲勞指數 ${score}分)"
                                         }
                                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                     },
