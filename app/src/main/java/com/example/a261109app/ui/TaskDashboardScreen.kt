@@ -5,12 +5,12 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
@@ -23,6 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -37,12 +38,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
@@ -53,6 +57,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
@@ -83,16 +89,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -105,10 +115,12 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
@@ -124,14 +136,44 @@ import com.example.a261109app.model.RestTimerState
 import com.example.a261109app.model.TaskItem
 import com.example.a261109app.model.UndoAction
 import com.example.a261109app.ui.theme.AccessibleAppTheme
+import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.LatLngBounds
 import com.google.maps.android.compose.GoogleMap
+import com.google.maps.android.compose.MapProperties
+import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.Marker
 import com.google.maps.android.compose.MarkerState
 import com.google.maps.android.compose.rememberCameraPositionState
 import kotlinx.coroutines.launch
 import java.util.Locale
+
+private data class ResponsiveSpec(
+    val screenWidthDp: Dp
+) {
+    val isCompact: Boolean get() = screenWidthDp < 400.dp
+    val isExpanded: Boolean get() = screenWidthDp >= 600.dp
+    val screenHorizontalPadding: Dp
+        get() = when {
+            isCompact -> 16.dp
+            isExpanded -> 24.dp
+            else -> 20.dp
+        }
+    val sectionSpacing: Dp get() = if (isCompact) 16.dp else 20.dp
+    val cardPadding: Dp get() = if (isCompact) 16.dp else 20.dp
+    val maxContentWidth: Dp get() = 720.dp
+    val headlineSize: TextUnit get() = if (isCompact) 20.sp else 24.sp
+    val cardTitleSize: TextUnit get() = if (isCompact) 18.sp else 21.sp
+    val bodySize: TextUnit get() = if (isCompact) 15.sp else 17.sp
+    val captionSize: TextUnit get() = if (isCompact) 13.sp else 15.sp
+    val buttonTextSize: TextUnit get() = if (isCompact) 16.sp else 18.sp
+}
+
+private val LocalResponsiveSpec = compositionLocalOf {
+    ResponsiveSpec(screenWidthDp = 411.dp)
+}
 
 @Composable
 fun AccessibleTaskDashboardRoot(
@@ -328,249 +370,258 @@ fun TaskDashboardScreen(
         }
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = 12.dp)
-            ) { data ->
-                Snackbar(
-                    snackbarData = data,
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    shape = RoundedCornerShape(12.dp)
-                )
-            }
-        },
-        topBar = {
-            AccessibleTopBar(
-                isHighContrast = uiState.isHighContrastMode,
-                currentTab = uiState.currentTab,
-                restTimeMinutes = uiState.restTimeRemainingMinutes,
-                onToggleHighContrast = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onToggleHighContrast()
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val responsiveSpec = remember(maxWidth) { ResponsiveSpec(screenWidthDp = maxWidth) }
+        CompositionLocalProvider(LocalResponsiveSpec provides responsiveSpec) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = MaterialTheme.colorScheme.background,
+                snackbarHost = {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    ) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
                 },
-                onOpenRestPrompt = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onTriggerRestPrompt()
-                }
-            )
-        },
-        bottomBar = {
-            AccessibleBottomNavigationBar(
-                currentTab = uiState.currentTab,
-                onSelectTab = { tab ->
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onSelectTab(tab)
-                }
-            )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
-        ) {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            when (uiState.currentTab) {
-                AppTab.TASKS -> {
-                    TasksTabContent(
-                        uiState = uiState,
-                        onToggleTask = onToggleTask,
-                        onDeleteTask = onDeleteTask,
-                        onUndoLastAction = onUndoLastAction,
-                        onDismissUndo = onDismissUndo,
-                        onUpdateVoiceInput = onUpdateVoiceInput,
-                        onCommitVoiceTask = onCommitVoiceTask,
-                        onLaunchSpeech = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            requestSpeechInput("請對著麥克風說出要建立的任務標題...") {
-                                launchSpeechIntent(context, taskSpeechLauncher, "請說出任務內容...")
-                            }
-                        }
-                    )
-                }
-
-                AppTab.REST -> {
-                    RestTabContent(
-                        uiState = uiState,
-                        onPostponeRest = onPostponeRest,
-                        onStartEyeRest = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onStartEyeRest()
-                        },
-                        onStartJointStretch = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onStartJointStretch()
-                        }
-                    )
-                }
-
-                AppTab.LOG -> {
-                    FatigueLogAndComparisonTabContent(
-                        uiState = uiState,
-                        onSelectLogSubTab = onSelectLogSubTab,
-                        onUpdateJointStatus = onUpdateJointStatus,
-                        onUpdateEyeStatus = onUpdateEyeStatus,
-                        onUpdateRelaxationStatus = onUpdateRelaxationStatus,
-                        onSubmitFatigueLog = onSubmitFatigueLog,
-                        onSelectComparisonTargetLog = onSelectComparisonTargetLog
-                    )
-                }
-
-                AppTab.MAP -> {
-                    MapTabContent()
-                }
-
-                AppTab.SETTINGS -> {
-                    SettingsTabContent(
-                        uiState = uiState,
-                        onToggleDeletionAlert = { enabled ->
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onToggleDeletionAlert(enabled)
-                        },
+                topBar = {
+                    AccessibleTopBar(
+                        isHighContrast = uiState.isHighContrastMode,
+                        currentTab = uiState.currentTab,
+                        restTimeMinutes = uiState.restTimeRemainingMinutes,
                         onToggleHighContrast = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onToggleHighContrast()
+                        },
+                        onOpenRestPrompt = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onTriggerRestPrompt()
+                        }
+                    )
+                },
+                bottomBar = {
+                    AccessibleBottomNavigationBar(
+                        currentTab = uiState.currentTab,
+                        onSelectTab = { tab ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onSelectTab(tab)
                         }
                     )
                 }
-            }
-        }
-    }
-
-    // 4. App 內建原生語音 Listening 懸浮對話框
-    if (isListeningInApp) {
-        InAppSpeechListeningDialog(
-            promptText = speechListeningPrompt,
-            onResultReceived = { spokenText ->
-                isListeningInApp = false
-                onAddTask(spokenText)
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            },
-            onErrorOrDismiss = {
-                isListeningInApp = false
-            }
-        )
-    }
-
-    // 5. 休息引導彈窗 (眼睛休息非視覺導引 or 關節伸展視覺導引)
-    when (val restState = uiState.restTimerState) {
-        RestTimerState.PromptShown -> {
-            FlexibleRestPromptDialog(
-                onPostpone = { minutes ->
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onPostponeRest(minutes)
-                },
-                onStartGuide = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onStartEyeRest()
-                }
-            )
-        }
-
-        is RestTimerState.EyeRestGuide -> {
-            EyeRestGuideDialog(
-                guideState = restState,
-                onToggleSpeech = onToggleEyeRestSpeech,
-                onToggleVibration = onToggleEyeRestVibration,
-                onStop = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onCancelRestGuide()
-                }
-            )
-        }
-
-        is RestTimerState.JointStretchGuide -> {
-            JointStretchGuideDialog(
-                guideState = restState,
-                onPause = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onPauseJointStretch()
-                },
-                onResume = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onResumeJointStretch()
-                },
-                onNext = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onNextJointStretch()
-                },
-                onPrev = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onPrevJointStretch()
-                },
-                onStop = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onCancelRestGuide()
-                }
-            )
-        }
-
-        RestTimerState.Idle -> { /* 不顯示 */ }
-    }
-
-    // 6. 刪除防呆確認 AlertDialog
-    uiState.taskPendingDeletion?.let { task ->
-        AlertDialog(
-            onDismissRequest = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onDismissDelete()
-            },
-            title = {
-                Text(
-                    text = "刪除防呆確認",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            },
-            text = {
-                Text(
-                    text = "確定要刪除任務「${task.title}」嗎？\n刪除後仍可透過下方通知一鍵復原。",
-                    fontSize = 18.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    lineHeight = 26.sp
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onConfirmDelete()
-                    },
-                    modifier = Modifier.heightIn(min = 56.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    ),
-                    shape = RoundedCornerShape(12.dp)
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    contentAlignment = Alignment.TopCenter
                 ) {
-                    Text("確定刪除", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = responsiveSpec.maxContentWidth)
+                            .padding(horizontal = responsiveSpec.screenHorizontalPadding)
+                    ) {
+                        when (uiState.currentTab) {
+                            AppTab.TASKS -> {
+                                TasksTabContent(
+                                    uiState = uiState,
+                                    onToggleTask = onToggleTask,
+                                    onDeleteTask = onDeleteTask,
+                                    onUndoLastAction = onUndoLastAction,
+                                    onDismissUndo = onDismissUndo,
+                                    onUpdateVoiceInput = onUpdateVoiceInput,
+                                    onCommitVoiceTask = onCommitVoiceTask,
+                                    onLaunchSpeech = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        requestSpeechInput("請對著麥克風說出要建立的任務標題...") {
+                                            launchSpeechIntent(context, taskSpeechLauncher, "請說出任務內容...")
+                                        }
+                                    }
+                                )
+                            }
+
+                            AppTab.REST -> {
+                                RestTabContent(
+                                    uiState = uiState,
+                                    onPostponeRest = onPostponeRest,
+                                    onStartEyeRest = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onStartEyeRest()
+                                    },
+                                    onStartJointStretch = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onStartJointStretch()
+                                    }
+                                )
+                            }
+
+                            AppTab.LOG -> {
+                                FatigueLogAndComparisonTabContent(
+                                    uiState = uiState,
+                                    onSelectLogSubTab = onSelectLogSubTab,
+                                    onUpdateJointStatus = onUpdateJointStatus,
+                                    onUpdateEyeStatus = onUpdateEyeStatus,
+                                    onUpdateRelaxationStatus = onUpdateRelaxationStatus,
+                                    onSubmitFatigueLog = onSubmitFatigueLog,
+                                    onSelectComparisonTargetLog = onSelectComparisonTargetLog
+                                )
+                            }
+
+                            AppTab.MAP -> {
+                                MapTabContent()
+                            }
+
+                            AppTab.SETTINGS -> {
+                                SettingsTabContent(
+                                    uiState = uiState,
+                                    onToggleDeletionAlert = { enabled ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onToggleDeletionAlert(enabled)
+                                    },
+                                    onToggleHighContrast = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onToggleHighContrast()
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
-            },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = {
+            }
+
+            // 4. App 內建原生語音 Listening 懸浮對話框
+            if (isListeningInApp) {
+                InAppSpeechListeningDialog(
+                    promptText = speechListeningPrompt,
+                    onResultReceived = { spokenText ->
+                        isListeningInApp = false
+                        onAddTask(spokenText)
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    },
+                    onErrorOrDismiss = {
+                        isListeningInApp = false
+                    }
+                )
+            }
+
+            // 5. 休息引導彈窗 (眼睛休息非視覺導引 or 關節伸展視覺導引)
+            when (val restState = uiState.restTimerState) {
+                RestTimerState.PromptShown -> {
+                    FlexibleRestPromptDialog(
+                        onPostpone = { minutes ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onPostponeRest(minutes)
+                        },
+                        onStartGuide = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onStartEyeRest()
+                        }
+                    )
+                }
+
+                is RestTimerState.EyeRestGuide -> {
+                    EyeRestGuideDialog(
+                        guideState = restState,
+                        onToggleSpeech = onToggleEyeRestSpeech,
+                        onToggleVibration = onToggleEyeRestVibration,
+                        onStop = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onCancelRestGuide()
+                        }
+                    )
+                }
+
+                is RestTimerState.JointStretchGuide -> {
+                    JointStretchGuideDialog(
+                        guideState = restState,
+                        onPause = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onPauseJointStretch()
+                        },
+                        onResume = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onResumeJointStretch()
+                        },
+                        onNext = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onNextJointStretch()
+                        },
+                        onPrev = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onPrevJointStretch()
+                        },
+                        onStop = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onCancelRestGuide()
+                        }
+                    )
+                }
+
+                RestTimerState.Idle -> { /* 不顯示 */ }
+            }
+
+            // 6. 刪除防呆確認 AlertDialog
+            uiState.taskPendingDeletion?.let { task ->
+                AlertDialog(
+                    onDismissRequest = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onDismissDelete()
                     },
-                    modifier = Modifier.heightIn(min = 56.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("取消", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                }
-            },
-            shape = RoundedCornerShape(24.dp),
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
-        )
+                    title = {
+                        Text(
+                            text = "刪除防呆確認",
+                            fontSize = responsiveSpec.cardTitleSize,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = "確定要刪除任務「${task.title}」嗎？\n刪除後仍可透過下方通知一鍵復原。",
+                            fontSize = responsiveSpec.bodySize,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            lineHeight = 24.sp
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onConfirmDelete()
+                            },
+                            modifier = Modifier.heightIn(min = 52.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("確定刪除", fontSize = responsiveSpec.buttonTextSize, fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        OutlinedButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onDismissDelete()
+                            },
+                            modifier = Modifier.heightIn(min = 52.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("取消", fontSize = responsiveSpec.buttonTextSize, fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    shape = RoundedCornerShape(24.dp),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 6.dp
+                )
+            }
+        }
     }
 }
 
@@ -729,14 +780,20 @@ fun InAppSpeechListeningDialog(
         }
     }
 
+    val spec = LocalResponsiveSpec.current
     Dialog(
         onDismissRequest = onErrorOrDismiss,
-        properties = DialogProperties(dismissOnClickOutside = true, dismissOnBackPress = true)
+        properties = DialogProperties(
+            dismissOnClickOutside = true,
+            dismissOnBackPress = true,
+            usePlatformDefaultWidth = false
+        )
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .widthIn(max = 460.dp)
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(3.dp, MaterialTheme.colorScheme.secondary)
@@ -744,12 +801,13 @@ fun InAppSpeechListeningDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(24.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(spec.cardPadding),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Surface(
-                    modifier = Modifier.size(80.dp),
+                    modifier = Modifier.size(72.dp),
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.secondaryContainer
                 ) {
@@ -758,14 +816,14 @@ fun InAppSpeechListeningDialog(
                             imageVector = Icons.Default.Mic,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(40.dp)
                         )
                     }
                 }
 
                 Text(
                     text = statusText,
-                    fontSize = 20.sp,
+                    fontSize = spec.cardTitleSize,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center
@@ -773,23 +831,24 @@ fun InAppSpeechListeningDialog(
 
                 Text(
                     text = promptText,
-                    fontSize = 16.sp,
+                    fontSize = spec.bodySize,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    lineHeight = 22.sp
                 )
 
                 Button(
                     onClick = onErrorOrDismiss,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 60.dp),
+                        .heightIn(min = 56.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Text("取消語音輸入", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("取消語音輸入", fontSize = spec.buttonTextSize, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -810,57 +869,51 @@ fun TasksTabContent(
     onCommitVoiceTask: () -> Unit,
     onLaunchSpeech: () -> Unit
 ) {
-    Column(
+    val spec = LocalResponsiveSpec.current
+    LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(24.dp)
+        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(spec.sectionSpacing)
     ) {
-        SpeechTaskCreationSection(
-            voiceInputText = uiState.voiceInputText,
-            onUpdateVoiceInput = onUpdateVoiceInput,
-            onCommitVoiceTask = onCommitVoiceTask,
-            onLaunchSpeech = onLaunchSpeech
-        )
+        item {
+            SpeechTaskCreationSection(
+                voiceInputText = uiState.voiceInputText,
+                onUpdateVoiceInput = onUpdateVoiceInput,
+                onCommitVoiceTask = onCommitVoiceTask,
+                onLaunchSpeech = onLaunchSpeech
+            )
+        }
 
-        AnimatedVisibility(
-            visible = uiState.lastUndoAction != null,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            uiState.lastUndoAction?.let { undoAction ->
+        if (uiState.lastUndoAction != null) {
+            item {
                 ProminentUndoCard(
-                    undoAction = undoAction,
+                    undoAction = uiState.lastUndoAction,
                     onUndo = onUndoLastAction,
                     onDismiss = onDismissUndo
                 )
             }
         }
 
-        Text(
-            text = "今日核心任務",
-            style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp),
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.semantics {
-                contentDescription = "今日核心任務標題列表"
-            }
-        )
+        item {
+            Text(
+                text = "今日核心任務",
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = spec.cardTitleSize),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.semantics {
+                    contentDescription = "今日核心任務標題列表"
+                }
+            )
+        }
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            contentPadding = PaddingValues(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
-            items(
-                items = uiState.tasks,
-                key = { it.id }
-            ) { task ->
-                AccessibleTaskCard(
-                    task = task,
-                    onToggle = { onToggleTask(task.id) },
-                    onDelete = { onDeleteTask(task.id) }
-                )
-            }
+        items(
+            items = uiState.tasks,
+            key = { it.id }
+        ) { task ->
+            AccessibleTaskCard(
+                task = task,
+                onToggle = { onToggleTask(task.id) },
+                onDelete = { onDeleteTask(task.id) }
+            )
         }
     }
 }
@@ -875,10 +928,11 @@ fun RestTabContent(
     onStartEyeRest: () -> Unit,
     onStartJointStretch: () -> Unit
 ) {
+    val spec = LocalResponsiveSpec.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-        contentPadding = PaddingValues(bottom = 32.dp)
+        verticalArrangement = Arrangement.spacedBy(spec.sectionSpacing),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp)
     ) {
         // 1. 休息時間資訊儀表板卡片
         item {
@@ -898,27 +952,29 @@ fun RestTabContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(spec.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "下次休息提醒",
-                                fontSize = 16.sp,
+                                fontSize = spec.bodySize,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "${uiState.restTimeRemainingMinutes} 分鐘",
-                                fontSize = 32.sp,
+                                fontSize = if (spec.isCompact) 28.sp else 32.sp,
                                 fontWeight = FontWeight.Black,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                         Surface(
@@ -927,9 +983,11 @@ fun RestTabContent(
                         ) {
                             Text(
                                 text = "健康計時中",
-                                fontSize = 14.sp,
+                                fontSize = if (spec.isCompact) 13.sp else 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.secondary,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
@@ -948,7 +1006,8 @@ fun RestTabContent(
 
                     Text(
                         text = "無罪惡感提醒：適時讓雙眼與手腕關節獲得休養",
-                        fontSize = 15.sp,
+                        fontSize = if (spec.isCompact) 14.sp else 15.sp,
+                        lineHeight = 20.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
                     )
                 }
@@ -967,16 +1026,16 @@ fun RestTabContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .padding(spec.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Surface(
-                            modifier = Modifier.size(56.dp),
+                            modifier = Modifier.size(52.dp),
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer
                         ) {
@@ -985,7 +1044,7 @@ fun RestTabContent(
                                     imageVector = Icons.Default.Visibility,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(26.dp)
                                 )
                             }
                         }
@@ -993,13 +1052,14 @@ fun RestTabContent(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = "眼睛放鬆",
-                                fontSize = 20.sp,
+                                fontSize = spec.cardTitleSize,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
                                 text = "語音與震動引導，無須觀看螢幕",
-                                fontSize = 16.sp,
+                                fontSize = if (spec.isCompact) 14.sp else 16.sp,
+                                lineHeight = if (spec.isCompact) 20.sp else 22.sp,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                             )
                         }
@@ -1009,7 +1069,7 @@ fun RestTabContent(
                         onClick = onStartEyeRest,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 60.dp)
+                            .heightIn(min = 52.dp)
                             .semantics {
                                 contentDescription = "開始眼睛休息按鈕"
                                 role = Role.Button
@@ -1022,8 +1082,10 @@ fun RestTabContent(
                     ) {
                         Text(
                             text = "開始眼睛休息",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = spec.buttonTextSize,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -1042,16 +1104,16 @@ fun RestTabContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .padding(spec.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Surface(
-                            modifier = Modifier.size(56.dp),
+                            modifier = Modifier.size(52.dp),
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.tertiaryContainer
                         ) {
@@ -1060,7 +1122,7 @@ fun RestTabContent(
                                     imageVector = Icons.Default.FitnessCenter,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(26.dp)
                                 )
                             }
                         }
@@ -1068,13 +1130,14 @@ fun RestTabContent(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = "關節伸展",
-                                fontSize = 20.sp,
+                                fontSize = spec.cardTitleSize,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
                                 text = "透過步驟化視覺引導活動身體",
-                                fontSize = 16.sp,
+                                fontSize = if (spec.isCompact) 14.sp else 16.sp,
+                                lineHeight = if (spec.isCompact) 20.sp else 22.sp,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                             )
                         }
@@ -1084,7 +1147,7 @@ fun RestTabContent(
                         onClick = onStartJointStretch,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 60.dp)
+                            .heightIn(min = 52.dp)
                             .semantics {
                                 contentDescription = "開始關節伸展按鈕"
                                 role = Role.Button
@@ -1097,15 +1160,17 @@ fun RestTabContent(
                     ) {
                         Text(
                             text = "開始關節伸展",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = spec.buttonTextSize,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
             }
         }
 
-        // 4. 延後休息設定卡片
+        // 4. 延後休息設定卡片 (窄螢幕改為垂直堆疊，避免說明文字被右側按鈕擠壓成多行)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -1114,49 +1179,99 @@ fun RestTabContent(
                 shape = RoundedCornerShape(20.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "休息提醒設定",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "需要更多專注時間？可彈性延後提醒",
-                            fontSize = 15.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Button(
-                        onClick = { onPostponeRest(10) },
+                if (spec.isExpanded) {
+                    Row(
                         modifier = Modifier
-                            .heightIn(min = 52.dp)
-                            .semantics {
-                                contentDescription = "彈性延後 10 分鐘休息按鈕"
-                                role = Role.Button
-                            },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                            .fillMaxWidth()
+                            .padding(spec.cardPadding),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "延後 10 分鐘",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "休息提醒設定",
+                                fontSize = spec.cardTitleSize,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "需要更多專注時間？可彈性延後提醒",
+                                fontSize = 15.sp,
+                                lineHeight = 22.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                            )
+                        }
+
+                        Button(
+                            onClick = { onPostponeRest(10) },
+                            modifier = Modifier
+                                .heightIn(min = 52.dp)
+                                .semantics {
+                                    contentDescription = "彈性延後 10 分鐘休息按鈕"
+                                    role = Role.Button
+                                },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = "延後 10 分鐘",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(spec.cardPadding),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "休息提醒設定",
+                                fontSize = spec.cardTitleSize,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "需要更多專注時間？可彈性延後提醒",
+                                fontSize = if (spec.isCompact) 14.sp else 15.sp,
+                                lineHeight = 20.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                            )
+                        }
+
+                        Button(
+                            onClick = { onPostponeRest(10) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .semantics {
+                                    contentDescription = "彈性延後 10 分鐘休息按鈕"
+                                    role = Role.Button
+                                },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = "延後 10 分鐘",
+                                fontSize = spec.buttonTextSize,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
@@ -1174,14 +1289,20 @@ fun EyeRestGuideDialog(
     onToggleVibration: (Boolean) -> Unit,
     onStop: () -> Unit
 ) {
+    val spec = LocalResponsiveSpec.current
     Dialog(
         onDismissRequest = onStop,
-        properties = DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = true)
+        properties = DialogProperties(
+            dismissOnClickOutside = false,
+            dismissOnBackPress = true,
+            usePlatformDefaultWidth = false
+        )
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .widthIn(max = 460.dp)
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(3.dp, MaterialTheme.colorScheme.secondary)
@@ -1189,13 +1310,14 @@ fun EyeRestGuideDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(24.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(spec.cardPadding),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Text(
                     text = "眼睛閉眼休息中",
-                    fontSize = 24.sp,
+                    fontSize = if (spec.isCompact) 22.sp else 24.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center
@@ -1203,7 +1325,8 @@ fun EyeRestGuideDialog(
 
                 Text(
                     text = "（閉上雙眼，不需看螢幕，請聆聽語音與感受震動）",
-                    fontSize = 16.sp,
+                    fontSize = spec.bodySize,
+                    lineHeight = 22.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
                     textAlign = TextAlign.Center
                 )
@@ -1212,25 +1335,27 @@ fun EyeRestGuideDialog(
                     progress = { guideState.secondsRemaining / 15f },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(16.dp),
+                        .height(14.dp),
                     color = MaterialTheme.colorScheme.secondary,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant
                 )
 
                 Text(
                     text = "剩餘：${guideState.secondsRemaining} 秒",
-                    fontSize = 36.sp,
+                    fontSize = if (spec.isCompact) 32.sp else 36.sp,
                     fontWeight = FontWeight.Black,
-                    color = MaterialTheme.colorScheme.secondary
+                    color = MaterialTheme.colorScheme.secondary,
+                    maxLines = 1,
+                    softWrap = false
                 )
 
                 Text(
                     text = guideState.stepInstruction,
-                    fontSize = 19.sp,
+                    fontSize = if (spec.isCompact) 17.sp else 19.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
-                    lineHeight = 28.sp
+                    lineHeight = 26.sp
                 )
 
                 Column(
@@ -1239,10 +1364,15 @@ fun EyeRestGuideDialog(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("語音導引", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "語音導引",
+                            fontSize = spec.buttonTextSize,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
                         Switch(
                             checked = guideState.isSpeechEnabled,
                             onCheckedChange = onToggleSpeech,
@@ -1251,12 +1381,16 @@ fun EyeRestGuideDialog(
                     }
 
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("震動提示", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "震動提示",
+                            fontSize = spec.buttonTextSize,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
                         Switch(
                             checked = guideState.isVibrationEnabled,
                             onCheckedChange = onToggleVibration,
@@ -1269,7 +1403,7 @@ fun EyeRestGuideDialog(
                     onClick = onStop,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 68.dp)
+                        .heightIn(min = 60.dp)
                         .semantics {
                             contentDescription = "結束眼睛休息按鈕"
                             role = Role.Button
@@ -1278,12 +1412,14 @@ fun EyeRestGuideDialog(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError
                     ),
-                    shape = RoundedCornerShape(20.dp)
+                    shape = RoundedCornerShape(18.dp)
                 ) {
                     Text(
                         text = "結束眼睛休息",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = spec.buttonTextSize,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -1311,14 +1447,20 @@ fun JointStretchGuideDialog(
 
     val currentInstruction = stretchSteps.getOrElse(guideState.currentStepIndex) { "伸展完成" }
 
+    val spec = LocalResponsiveSpec.current
     Dialog(
         onDismissRequest = onStop,
-        properties = DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = true)
+        properties = DialogProperties(
+            dismissOnClickOutside = false,
+            dismissOnBackPress = true,
+            usePlatformDefaultWidth = false
+        )
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .widthIn(max = 460.dp)
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(3.dp, MaterialTheme.colorScheme.secondary)
@@ -1326,7 +1468,8 @@ fun JointStretchGuideDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(spec.cardPadding),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -1334,7 +1477,7 @@ fun JointStretchGuideDialog(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = "關節伸展引導",
-                        fontSize = 22.sp,
+                        fontSize = if (spec.isCompact) 20.sp else 22.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
                         textAlign = TextAlign.Center
@@ -1342,7 +1485,7 @@ fun JointStretchGuideDialog(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "步驟 ${guideState.currentStepIndex + 1} / 3",
-                        fontSize = 18.sp,
+                        fontSize = spec.bodySize,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.secondary,
                         textAlign = TextAlign.Center
@@ -1360,9 +1503,11 @@ fun JointStretchGuideDialog(
 
                 Text(
                     text = "剩餘 ${guideState.secondsRemaining} 秒",
-                    fontSize = 28.sp,
+                    fontSize = if (spec.isCompact) 26.sp else 28.sp,
                     fontWeight = FontWeight.Black,
-                    color = MaterialTheme.colorScheme.secondary
+                    color = MaterialTheme.colorScheme.secondary,
+                    maxLines = 1,
+                    softWrap = false
                 )
 
                 Card(
@@ -1372,11 +1517,11 @@ fun JointStretchGuideDialog(
                 ) {
                     Text(
                         text = currentInstruction,
-                        fontSize = 17.sp,
+                        fontSize = spec.bodySize,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
-                        lineHeight = 26.sp,
+                        lineHeight = 24.sp,
                         modifier = Modifier.padding(16.dp)
                     )
                 }
@@ -1390,7 +1535,7 @@ fun JointStretchGuideDialog(
                         onClick = if (guideState.isPaused) onResume else onPause,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 56.dp),
+                            .heightIn(min = 52.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.tertiary,
                             contentColor = MaterialTheme.colorScheme.onTertiary
@@ -1399,8 +1544,10 @@ fun JointStretchGuideDialog(
                     ) {
                         Text(
                             text = if (guideState.isPaused) "繼續伸展" else "暫停伸展",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = spec.buttonTextSize,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
 
@@ -1413,27 +1560,31 @@ fun JointStretchGuideDialog(
                             enabled = guideState.currentStepIndex > 0,
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 56.dp),
-                            shape = RoundedCornerShape(14.dp)
+                                .heightIn(min = 52.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
                         ) {
-                            Text("上一步", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text("上一步", fontSize = spec.buttonTextSize, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
 
                         Button(
                             onClick = onNext,
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 56.dp),
+                                .heightIn(min = 52.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.secondary,
                                 contentColor = MaterialTheme.colorScheme.onSecondary
                             ),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
                         ) {
                             Text(
                                 text = if (guideState.currentStepIndex < 2) "下一步" else "完成",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = spec.buttonTextSize,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -1443,14 +1594,14 @@ fun JointStretchGuideDialog(
                     onClick = onStop,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 56.dp),
+                        .heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ),
                     shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text("結束伸展回到首頁", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text("結束伸展回到首頁", fontSize = spec.buttonTextSize, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -1470,6 +1621,7 @@ fun FatigueLogAndComparisonTabContent(
     onSubmitFatigueLog: () -> Unit,
     onSelectComparisonTargetLog: (FatigueLogEntry) -> Unit
 ) {
+    val spec = LocalResponsiveSpec.current
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
 
@@ -1481,8 +1633,8 @@ fun FatigueLogAndComparisonTabContent(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-        contentPadding = PaddingValues(bottom = 32.dp)
+        verticalArrangement = Arrangement.spacedBy(spec.sectionSpacing),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp)
     ) {
         // 標題下方大字體 3 大子頁籤切換控制列 (單獨顯示，不堆疊)
         item {
@@ -1508,12 +1660,12 @@ fun FatigueLogAndComparisonTabContent(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(20.dp)
+                                .padding(spec.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             Text(
                                 text = "今日身體疲勞紀錄 (極簡單選)",
-                                fontSize = 22.sp,
+                                fontSize = spec.cardTitleSize,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -1521,7 +1673,7 @@ fun FatigueLogAndComparisonTabContent(
                             // 1. 手腕/手指關節狀態
                             Text(
                                 text = "① 手腕與手指關節狀況：",
-                                fontSize = 18.sp,
+                                fontSize = spec.bodySize,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -1538,7 +1690,7 @@ fun FatigueLogAndComparisonTabContent(
                             // 2. 眼睛疲勞程度
                             Text(
                                 text = "② 眼睛疲勞程度：",
-                                fontSize = 18.sp,
+                                fontSize = spec.bodySize,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -1555,7 +1707,7 @@ fun FatigueLogAndComparisonTabContent(
                             // 3. 今日放鬆次數
                             Text(
                                 text = "③ 今日伸展放鬆感受：",
-                                fontSize = 18.sp,
+                                fontSize = spec.bodySize,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -1578,14 +1730,20 @@ fun FatigueLogAndComparisonTabContent(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 72.dp),
+                                    .heightIn(min = 64.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.secondary,
                                     contentColor = MaterialTheme.colorScheme.onSecondary
                                 ),
                                 shape = RoundedCornerShape(16.dp)
                             ) {
-                                Text(text = "儲存今日疲勞紀錄", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "儲存今日疲勞紀錄",
+                                    fontSize = spec.buttonTextSize,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     }
@@ -1614,26 +1772,43 @@ fun FatigueLogAndComparisonTabContent(
                         shape = RoundedCornerShape(24.dp)
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(20.dp)
+                            modifier = Modifier.fillMaxWidth().padding(spec.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            Text(text = "左右卡片對比 (今日 vs 過往)", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text(
+                                text = "卡片對比 (今日 vs 過往)",
+                                fontSize = spec.cardTitleSize,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
 
-                            Text(text = "選擇欲對比的歷史日期：", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                text = "選擇欲對比的歷史日期：",
+                                fontSize = spec.bodySize,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
 
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(uiState.fatigueHistoryLogs.drop(1)) { log ->
                                     val isSelected = uiState.comparisonTargetLog?.id == log.id
                                     Button(
                                         onClick = { onSelectComparisonTargetLog(log) },
-                                        modifier = Modifier.heightIn(min = 52.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = if (isSelected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceVariant,
                                             contentColor = if (isSelected) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurface
                                         ),
-                                        shape = RoundedCornerShape(12.dp)
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                                     ) {
-                                        Text(log.dateLabel, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = log.dateLabel,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
                                     }
                                 }
                             }
@@ -1659,37 +1834,79 @@ fun FatigueLogAndComparisonTabContent(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        Text(text = trendBadgeText, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = trendBadgeColor)
+                                        Text(
+                                            text = trendBadgeText,
+                                            fontSize = spec.cardTitleSize,
+                                            fontWeight = FontWeight.Bold,
+                                            color = trendBadgeColor,
+                                            textAlign = TextAlign.Center
+                                        )
 
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                                        ) {
-                                            Card(
+                                        val lineFontSize = if (spec.isCompact) 15.sp else 16.sp
+                                        if (spec.isExpanded) {
+                                            Row(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                                border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
-                                                shape = RoundedCornerShape(16.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                                             ) {
-                                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    Text("今日紀錄", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                                    Text("關節狀況：${todayLog.jointStatus.label}", fontSize = 16.sp)
-                                                    Text("眼睛疲勞：${todayLog.eyeStatus.label}", fontSize = 16.sp)
-                                                    Text("放鬆感受：${todayLog.relaxationStatus.label}", fontSize = 16.sp)
+                                                Card(
+                                                    modifier = Modifier.weight(1f),
+                                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+                                                    shape = RoundedCornerShape(16.dp)
+                                                ) {
+                                                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        Text("今日紀錄", fontSize = spec.bodySize, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                                        Text("關節狀況：${todayLog.jointStatus.label}", fontSize = lineFontSize, lineHeight = 22.sp)
+                                                        Text("眼睛疲勞：${todayLog.eyeStatus.label}", fontSize = lineFontSize, lineHeight = 22.sp)
+                                                        Text("放鬆感受：${todayLog.relaxationStatus.label}", fontSize = lineFontSize, lineHeight = 22.sp)
+                                                    }
+                                                }
+
+                                                Card(
+                                                    modifier = Modifier.weight(1f),
+                                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                    shape = RoundedCornerShape(16.dp)
+                                                ) {
+                                                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        Text(targetLog.dateLabel, fontSize = spec.bodySize, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                                        Text("關節狀況：${targetLog.jointStatus.label}", fontSize = lineFontSize, lineHeight = 22.sp)
+                                                        Text("眼睛疲勞：${targetLog.eyeStatus.label}", fontSize = lineFontSize, lineHeight = 22.sp)
+                                                        Text("放鬆感受：${targetLog.relaxationStatus.label}", fontSize = lineFontSize, lineHeight = 22.sp)
+                                                    }
                                                 }
                                             }
-
-                                            Card(
+                                        } else {
+                                            Column(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                                border = BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant),
-                                                shape = RoundedCornerShape(16.dp)
+                                                verticalArrangement = Arrangement.spacedBy(12.dp)
                                             ) {
-                                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    Text(targetLog.dateLabel, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                                    Text("關節狀況：${targetLog.jointStatus.label}", fontSize = 16.sp)
-                                                    Text("眼睛疲勞：${targetLog.eyeStatus.label}", fontSize = 16.sp)
-                                                    Text("放鬆感受：${targetLog.relaxationStatus.label}", fontSize = 16.sp)
+                                                Card(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+                                                    shape = RoundedCornerShape(16.dp)
+                                                ) {
+                                                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        Text("今日紀錄", fontSize = spec.bodySize, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                                        Text("關節狀況：${todayLog.jointStatus.label}", fontSize = lineFontSize, lineHeight = 22.sp)
+                                                        Text("眼睛疲勞：${todayLog.eyeStatus.label}", fontSize = lineFontSize, lineHeight = 22.sp)
+                                                        Text("放鬆感受：${todayLog.relaxationStatus.label}", fontSize = lineFontSize, lineHeight = 22.sp)
+                                                    }
+                                                }
+
+                                                Card(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                    shape = RoundedCornerShape(16.dp)
+                                                ) {
+                                                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        Text(targetLog.dateLabel, fontSize = spec.bodySize, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                                        Text("關節狀況：${targetLog.jointStatus.label}", fontSize = lineFontSize, lineHeight = 22.sp)
+                                                        Text("眼睛疲勞：${targetLog.eyeStatus.label}", fontSize = lineFontSize, lineHeight = 22.sp)
+                                                        Text("放鬆感受：${targetLog.relaxationStatus.label}", fontSize = lineFontSize, lineHeight = 22.sp)
+                                                    }
                                                 }
                                             }
                                         }
@@ -1713,10 +1930,11 @@ fun SettingsTabContent(
     onToggleDeletionAlert: (Boolean) -> Unit,
     onToggleHighContrast: () -> Unit
 ) {
+    val spec = LocalResponsiveSpec.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-        contentPadding = PaddingValues(bottom = 32.dp)
+        verticalArrangement = Arrangement.spacedBy(spec.sectionSpacing),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp)
     ) {
         // 1. 刪除防呆確認設定卡片
         item {
@@ -1729,13 +1947,13 @@ fun SettingsTabContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
+                        .padding(spec.cardPadding),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // 第一行：標題
                     Text(
                         text = "刪除防呆確認彈窗",
-                        fontSize = 22.sp,
+                        fontSize = spec.cardTitleSize,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -1743,14 +1961,15 @@ fun SettingsTabContent(
                     // 第二行：操作開關
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = if (uiState.isDeletionAlertEnabled) "目前狀態：已啟用" else "目前狀態：已停用",
-                            fontSize = 18.sp,
+                            fontSize = spec.bodySize,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
                         )
                         Switch(
                             checked = uiState.isDeletionAlertEnabled,
@@ -1764,7 +1983,7 @@ fun SettingsTabContent(
                     // 第三行：說明
                     Text(
                         text = "說明：刪除任務時會跳出確認視窗，避免誤刪；停用後點擊刪除將直接移除。",
-                        fontSize = 16.sp,
+                        fontSize = if (spec.isCompact) 14.sp else 16.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                         lineHeight = 22.sp
                     )
@@ -1783,13 +2002,13 @@ fun SettingsTabContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
+                        .padding(spec.cardPadding),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // 第一行：標題
                     Text(
                         text = "無障礙色彩主題",
-                        fontSize = 22.sp,
+                        fontSize = spec.cardTitleSize,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -1799,7 +2018,7 @@ fun SettingsTabContent(
                         onClick = onToggleHighContrast,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 60.dp)
+                            .heightIn(min = 56.dp)
                             .semantics {
                                 contentDescription = "切換無障礙色彩主題按鈕"
                                 role = Role.Button
@@ -1809,19 +2028,23 @@ fun SettingsTabContent(
                             contentColor = MaterialTheme.colorScheme.onSecondary
                         ),
                         shape = RoundedCornerShape(16.dp),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
                     ) {
                         Text(
                             text = if (uiState.isHighContrastMode) "切換為護眼暖色模式" else "切換為戶外高對比模式",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = spec.buttonTextSize,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     // 第三行：說明
                     Text(
                         text = "說明：目前為「${if (uiState.isHighContrastMode) "戶外高對比模式 (藍黑/天藍)" else "護眼暖色模式 (大地棕/燕麥白)"}」。",
-                        fontSize = 16.sp,
+                        fontSize = if (spec.isCompact) 14.sp else 16.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                         lineHeight = 22.sp
                     )
@@ -1831,115 +2054,476 @@ fun SettingsTabContent(
     }
 }
 
+internal data class MapSelectionState(
+    val origin: NearbyPlace,
+    val destination: NearbyPlace? = null,
+    val isSelectingOrigin: Boolean = false
+) {
+    fun onPlaceTapped(place: NearbyPlace): MapSelectionState = when {
+        isSelectingOrigin -> MapSelectionState(
+            origin = place,
+            destination = null,
+            isSelectingOrigin = false
+        )
+        place.id == origin.id -> copy(destination = null)
+        else -> copy(destination = place)
+    }
+
+    fun toggleSelectingOrigin(): MapSelectionState = copy(isSelectingOrigin = !isSelectingOrigin)
+
+    fun resetToDefaultOrigin(defaultOrigin: NearbyPlace): MapSelectionState =
+        MapSelectionState(origin = defaultOrigin, destination = null, isSelectingOrigin = false)
+}
+
 /**
- * 分頁 4：附近探索 (Map Tab Content - JavaScript WebView centered at Chiayi Railway Station)
+ * 啟動 Google Maps 導航：有指定目的地時帶入起點與終點規劃路線，否則直接導航至起點
+ */
+private fun launchGoogleMapsNavigation(
+    context: Context,
+    origin: NearbyPlace,
+    destination: NearbyPlace?
+) {
+    val mapsIntent = if (destination != null) {
+        val dirUri = Uri.parse(
+            "https://www.google.com/maps/dir/?api=1&origin=${origin.latitude},${origin.longitude}&destination=${destination.latitude},${destination.longitude}&travelmode=walking"
+        )
+        Intent(Intent.ACTION_VIEW, dirUri).apply { setPackage("com.google.android.apps.maps") }
+    } else {
+        val navUri = Uri.parse("google.navigation:q=${origin.latitude},${origin.longitude}")
+        Intent(Intent.ACTION_VIEW, navUri).apply { setPackage("com.google.android.apps.maps") }
+    }
+
+    try {
+        if (mapsIntent.resolveActivity(context.packageManager) != null) {
+            context.startActivity(mapsIntent)
+        } else {
+            val fallbackUri = if (destination != null) {
+                Uri.parse(
+                    "https://www.google.com/maps/dir/?api=1&origin=${origin.latitude},${origin.longitude}&destination=${destination.latitude},${destination.longitude}&travelmode=walking"
+                )
+            } else {
+                Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${origin.latitude},${origin.longitude}")
+            }
+            context.startActivity(Intent(Intent.ACTION_VIEW, fallbackUri))
+        }
+    } catch (_: Exception) {
+        Toast.makeText(context, "無法開啟地圖導航應用程式", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/**
+ * 分頁 4：附近探索 (Map Tab Content - 起點預設為嘉義火車站，點選不同地點才亮出目的地圖標，可重設起點)
  */
 @Composable
 fun MapTabContent() {
-    val htmlContent = """
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <style>
-                html, body {
-                    height: 100%;
-                    margin: 0;
-                    padding: 0;
-                    background-color: #f5f5f5;
+    val spec = LocalResponsiveSpec.current
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val places = remember {
+        listOf(
+            NearbyPlace(
+                id = "station",
+                name = "嘉義火車站",
+                category = "交通樞紐",
+                address = "嘉義市西區中山路528號",
+                latitude = 23.4791,
+                longitude = 120.4414,
+                rating = 4.3
+            ),
+            NearbyPlace(
+                id = "cafe1",
+                name = "驛前咖啡館",
+                category = "咖啡廳",
+                address = "嘉義火車站步行 2 分鐘",
+                latitude = 23.4785,
+                longitude = 120.4405,
+                rating = 4.7
+            ),
+            NearbyPlace(
+                id = "cafe2",
+                name = "昭和J11咖啡館",
+                category = "咖啡廳",
+                address = "嘉義市東區公園街日式老宅咖啡",
+                latitude = 23.4830,
+                longitude = 120.4570,
+                rating = 4.8
+            ),
+            NearbyPlace(
+                id = "sport1",
+                name = "嘉義市立體育場",
+                category = "運動場所",
+                address = "嘉義市東區體育路2號（適合慢跑與球類運動）",
+                latitude = 23.4680,
+                longitude = 120.4550,
+                rating = 4.5
+            ),
+            NearbyPlace(
+                id = "park1",
+                name = "檜意森活村散步區",
+                category = "休閒公園",
+                address = "嘉義市東區林森東路1號（綠意盎然散步好去處）",
+                latitude = 23.4820,
+                longitude = 120.4540,
+                rating = 4.6
+            )
+        )
+    }
+
+    val defaultOrigin = places.first()
+    var selection by remember { mutableStateOf(MapSelectionState(origin = defaultOrigin)) }
+    var isMapLoaded by remember { mutableStateOf(false) }
+
+    val cameraPositionState = rememberCameraPositionState {
+        position = CameraPosition.fromLatLngZoom(
+            LatLng(defaultOrigin.latitude, defaultOrigin.longitude),
+            15.5f
+        )
+    }
+
+    val hasLocationPermission = remember {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    }
+
+    val focusCamera: (MapSelectionState) -> Unit = { state ->
+        coroutineScope.launch {
+            val originLatLng = LatLng(state.origin.latitude, state.origin.longitude)
+            val dest = state.destination
+            if (dest != null && dest.id != state.origin.id) {
+                val destLatLng = LatLng(dest.latitude, dest.longitude)
+                try {
+                    val bounds = LatLngBounds.builder()
+                        .include(originLatLng)
+                        .include(destLatLng)
+                        .build()
+                    cameraPositionState.animate(CameraUpdateFactory.newLatLngBounds(bounds, 140))
+                } catch (_: Exception) {
+                    cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(destLatLng, 16f))
                 }
-                #map {
-                    width: 100%;
-                    height: 100%;
-                }
-            </style>
-            <script>
-                function initMap() {
-                    var chiayiStation = { lat: 23.4791, lng: 120.4414 };
-                    var map = new google.maps.Map(document.getElementById('map'), {
-                        zoom: 15,
-                        center: chiayiStation
-                    });
+            } else {
+                cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(originLatLng, 15.5f))
+            }
+        }
+    }
 
-                    var places = [
-                        { name: "嘉義火車站", lat: 23.4791, lng: 120.4414, desc: "嘉義市西區中山路528號 - 交通樞紐" },
-                        { name: "驛前咖啡館", lat: 23.4785, lng: 120.4405, desc: "評分 4.7星 - 距離火車站步行 2 分鐘" },
-                        { name: "昭和J11咖啡館", lat: 23.4830, lng: 120.4570, desc: "評分 4.8星 - 嘉義市東區公園街日式老宅咖啡" },
-                        { name: "嘉義市立體育場", lat: 23.4680, lng: 120.4550, desc: "運動場館 - 適合慢跑與球類運動" },
-                        { name: "檜意森活村散步區", lat: 23.4820, lng: 120.4540, desc: "休閒公園 - 綠意盎然散步好去處" }
-                    ];
+    val chipLabelFor: (NearbyPlace) -> String = { place ->
+        when (place.id) {
+            selection.origin.id -> "起點·${place.name}"
+            selection.destination?.id -> "終點·${place.name}"
+            else -> place.name
+        }
+    }
 
-                    places.forEach(function(place) {
-                        var marker = new google.maps.Marker({
-                            position: { lat: place.lat, lng: place.lng },
-                            map: map,
-                            title: place.name
-                        });
+    @Composable
+    fun PlaceNavigationCard(modifier: Modifier = Modifier) {
+        val activePlace = selection.destination ?: selection.origin
+        val headerTitle = if (selection.destination != null) {
+            "${selection.origin.name} → ${selection.destination!!.name}"
+        } else {
+            "起點：${selection.origin.name}"
+        }
+        val subtitleText = if (selection.destination != null) {
+            "目的地：${selection.destination!!.address}"
+        } else {
+            "${selection.origin.address}（點選上方其他地點可顯示目的地圖標）"
+        }
 
-                        var infowindow = new google.maps.InfoWindow({
-                            content: "<div style='color:#000; font-weight:bold; font-size:14px;'>" + place.name + "</div><div style='color:#555; font-size:12px;'>" + place.desc + "</div>"
-                        });
-
-                        marker.addListener('click', function() {
-                            infowindow.open(map, marker);
-                        });
-                    });
-                }
-            </script>
-            <script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyDrjzZFhBJmAFfNuME0j0Z9A_piZ_stCcI&callback=initMap"></script>
-        </head>
-        <body>
-            <div id="map"></div>
-        </body>
-        </html>
-    """.trimIndent()
-
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant),
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
             shape = RoundedCornerShape(20.dp)
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(if (spec.isCompact) 14.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "嘉義火車站附近咖啡廳與運動場所",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "以「嘉義火車站」為中心點展開 JavaScript 互動地圖探索，點擊標記可查看詳細資訊。",
-                    fontSize = 15.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                )
-            }
-        }
+                if (selection.isSelectingOrigin) {
+                    Text(
+                        text = "請點選上方地點更換為新起點",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.secondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(24.dp))
-        ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { context ->
-                    WebView(context).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.loadsImagesAutomatically = true
-                        loadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = headerTitle,
+                        fontSize = if (spec.isCompact) 17.sp else 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (selection.origin.id != defaultOrigin.id) {
+                        Surface(
+                            onClick = {
+                                val next = selection.resetToDefaultOrigin(defaultOrigin)
+                                selection = next
+                                focusCamera(next)
+                            },
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = "回火車站",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    } else {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = "${activePlace.category} ★${activePlace.rating}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
-            )
+
+                Text(
+                    text = subtitleText,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { launchGoogleMapsNavigation(context, selection.origin, selection.destination) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .semantics {
+                                contentDescription = if (selection.destination != null) {
+                                    "從${selection.origin.name}直接導航至${selection.destination!!.name}"
+                                } else {
+                                    "直接導航至${selection.origin.name}"
+                                }
+                                role = Role.Button
+                            },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.secondary,
+                            contentColor = MaterialTheme.colorScheme.onSecondary
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.Navigation, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "直接導航",
+                            fontSize = spec.buttonTextSize,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = { selection = selection.toggleSelectingOrigin() },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics {
+                                contentDescription = if (selection.isSelectingOrigin) "取消重設起點" else "重設起點"
+                                role = Role.Button
+                            },
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Icon(imageVector = Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (selection.isSelectingOrigin) "取消重設" else "重設起點",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun NativeGoogleMapSurface(modifier: Modifier = Modifier) {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
+            color = MaterialTheme.colorScheme.surfaceVariant
+        ) {
+            GoogleMap(
+                modifier = Modifier.fillMaxSize(),
+                cameraPositionState = cameraPositionState,
+                properties = MapProperties(isMyLocationEnabled = hasLocationPermission),
+                uiSettings = MapUiSettings(
+                    zoomControlsEnabled = true,
+                    myLocationButtonEnabled = hasLocationPermission,
+                    mapToolbarEnabled = true,
+                    compassEnabled = true
+                ),
+                onMapLoaded = { isMapLoaded = true }
+            ) {
+                key("origin_${selection.origin.id}") {
+                    Marker(
+                        state = remember(selection.origin.id) {
+                            MarkerState(position = LatLng(selection.origin.latitude, selection.origin.longitude))
+                        },
+                        title = "起點：${selection.origin.name}",
+                        snippet = "${selection.origin.category} · ${selection.origin.address}",
+                        icon = if (isMapLoaded) BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_AZURE) else null
+                    )
+                }
+
+                selection.destination?.takeIf { it.id != selection.origin.id }?.let { dest ->
+                    key("dest_${dest.id}") {
+                        Marker(
+                            state = remember(dest.id) {
+                                MarkerState(position = LatLng(dest.latitude, dest.longitude))
+                            },
+                            title = "終點：${dest.name}",
+                            snippet = "${dest.category} · ★${dest.rating}",
+                            icon = if (isMapLoaded) BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_RED) else null
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (spec.isExpanded) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            NativeGoogleMapSurface(modifier = Modifier.weight(1.3f).fillMaxSize())
+
+            Column(
+                modifier = Modifier.weight(1f).fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(items = places, key = { it.id }) { place ->
+                        val isOrigin = selection.origin.id == place.id
+                        val isDest = selection.destination?.id == place.id
+                        Button(
+                            onClick = {
+                                val next = selection.onPlaceTapped(place)
+                                selection = next
+                                focusCamera(next)
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = when {
+                                    isOrigin -> MaterialTheme.colorScheme.primary
+                                    isDest -> MaterialTheme.colorScheme.secondary
+                                    else -> MaterialTheme.colorScheme.surface
+                                },
+                                contentColor = when {
+                                    isOrigin -> MaterialTheme.colorScheme.onPrimary
+                                    isDest -> MaterialTheme.colorScheme.onSecondary
+                                    else -> MaterialTheme.colorScheme.onSurface
+                                }
+                            ),
+                            border = if (isOrigin || isDest) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = "${chipLabelFor(place)}（${place.category}）",
+                                fontSize = 15.sp,
+                                fontWeight = if (isOrigin || isDest) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+                PlaceNavigationCard()
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 10.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(items = places, key = { it.id }) { place ->
+                    val isOrigin = selection.origin.id == place.id
+                    val isDest = selection.destination?.id == place.id
+                    Button(
+                        onClick = {
+                            val next = selection.onPlaceTapped(place)
+                            selection = next
+                            focusCamera(next)
+                        },
+                        modifier = Modifier.heightIn(min = 44.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = when {
+                                isOrigin -> MaterialTheme.colorScheme.primary
+                                isDest -> MaterialTheme.colorScheme.secondary
+                                else -> MaterialTheme.colorScheme.surface
+                            },
+                            contentColor = when {
+                                isOrigin -> MaterialTheme.colorScheme.onPrimary
+                                isDest -> MaterialTheme.colorScheme.onSecondary
+                                else -> MaterialTheme.colorScheme.onSurface
+                            }
+                        ),
+                        border = if (isOrigin || isDest) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = chipLabelFor(place),
+                            fontSize = 14.sp,
+                            fontWeight = if (isOrigin || isDest) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            NativeGoogleMapSurface(modifier = Modifier.weight(1f))
+
+            PlaceNavigationCard()
         }
     }
 }
@@ -1949,6 +2533,7 @@ fun LogSubTabSelector(
     selectedSubTab: LogSubTab,
     onSelectSubTab: (LogSubTab) -> Unit
 ) {
+    val spec = LocalResponsiveSpec.current
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
@@ -1961,17 +2546,44 @@ fun LogSubTabSelector(
         ) {
             LogSubTab.entries.forEach { subTab ->
                 val isSelected = selectedSubTab == subTab
+                val parts = subTab.title.split(" ", limit = 2)
                 Button(
                     onClick = { onSelectSubTab(subTab) },
-                    modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 54.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isSelected) MaterialTheme.colorScheme.secondary else Color.Transparent,
                         contentColor = if (isSelected) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurface
                     ),
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
                 ) {
-                    Text(text = subTab.title, fontSize = 15.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium, textAlign = TextAlign.Center)
+                    if (spec.isCompact && parts.size == 2) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(text = parts[0], fontSize = 16.sp)
+                            Text(
+                                text = parts[1],
+                                fontSize = 13.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = subTab.title,
+                            fontSize = 15.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -1980,30 +2592,43 @@ fun LogSubTabSelector(
 
 @Composable
 fun MonthlyFatigueHeatmapCard(logs: List<FatigueLogEntry>) {
+    val spec = LocalResponsiveSpec.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant),
         shape = RoundedCornerShape(24.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(spec.cardPadding), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Column {
-                Text(text = "12 月身體疲勞熱力日曆", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text(text = "12 月身體疲勞熱力日曆", fontSize = spec.cardTitleSize, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(text = "顏色越深代表當日疲勞指數越高，點擊方塊可檢視該日紀錄", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
+                Text(
+                    text = "顏色越深代表當日疲勞指數越高，點擊方塊可檢視該日紀錄",
+                    fontSize = if (spec.isCompact) 14.sp else 15.sp,
+                    lineHeight = 20.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                )
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf("一", "二", "三", "四", "五", "六", "日").forEach { day ->
-                    Text(text = day, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                    Text(
+                        text = day,
+                        fontSize = if (spec.isCompact) 14.sp else 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                        modifier = Modifier.weight(1f),
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
             val daysInMonth = 31
             val startDayOffset = 1
             val totalCells = ((daysInMonth + startDayOffset + 6) / 7) * 7
             val context = LocalContext.current
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (week in 0 until (totalCells / 7)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         for (col in 0 until 7) {
                             val dayIndex = week * 7 + col - startDayOffset + 1
                             val isValidDay = dayIndex in 1..daysInMonth
@@ -2039,36 +2664,52 @@ fun MonthlyFatigueHeatmapCard(logs: List<FatigueLogEntry>) {
                                         }
                                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                     },
-                                    modifier = Modifier.size(38.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                                     color = cellColor,
                                     shape = RoundedCornerShape(8.dp),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 4.dp)) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Text(text = "$dayIndex", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = textColor)
+                                            Text(
+                                                text = "$dayIndex",
+                                                fontSize = 13.sp,
+                                                lineHeight = 15.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = textColor,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
                                             if (score > 0) {
-                                                Text(text = "${score}分", fontSize = 10.sp, fontWeight = FontWeight.Black, color = textColor)
+                                                Text(
+                                                    text = "${score}分",
+                                                    fontSize = 10.sp,
+                                                    lineHeight = 12.sp,
+                                                    fontWeight = FontWeight.Black,
+                                                    color = textColor,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
                                             }
                                         }
                                     }
                                 }
                             } else {
-                                Spacer(modifier = Modifier.size(38.dp))
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("低疲勞 (2分)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("低疲勞 (2分)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), maxLines = 1, softWrap = false)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(modifier = Modifier.size(16.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp)))
                     Box(modifier = Modifier.size(16.dp).background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(4.dp)))
                     Box(modifier = Modifier.size(16.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(4.dp)))
                     Box(modifier = Modifier.size(16.dp).background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(4.dp)))
                 }
-                Text("高疲勞 (6分)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
+                Text("高疲勞 (6分)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), maxLines = 1, softWrap = false)
             }
         }
     }
@@ -2080,22 +2721,28 @@ fun AccessibleFatigueBarChart(
     selectedLogId: String?,
     onSelectLog: (FatigueLogEntry) -> Unit
 ) {
+    val spec = LocalResponsiveSpec.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant),
         shape = RoundedCornerShape(24.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(spec.cardPadding), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Column {
-                Text(text = "近 7 天疲勞指數趨勢圖", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text(text = "近 7 天疲勞指數趨勢圖", fontSize = spec.cardTitleSize, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(text = "柱體越低越輕鬆（點擊柱體可比對該日資料）", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
+                Text(
+                    text = "柱體越低越輕鬆（點擊柱體可比對該日資料）",
+                    fontSize = if (spec.isCompact) 14.sp else 15.sp,
+                    lineHeight = 20.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                )
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Row(
-                modifier = Modifier.fillMaxWidth().height(180.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 176.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (spec.isCompact) 6.dp else 10.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
                 val chartData = logs.take(7).reversed()
@@ -2114,13 +2761,27 @@ fun AccessibleFatigueBarChart(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Bottom
                     ) {
-                        Text(text = "${log.totalFatigueScore}分", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (isSelected) barColor else MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            text = "${log.totalFatigueScore}分",
+                            fontSize = if (spec.isCompact) 12.sp else 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isSelected) barColor else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                         Spacer(modifier = Modifier.height(6.dp))
                         Box(
                             modifier = Modifier.fillMaxWidth().height(barHeight).background(color = if (isSelected) barColor else barColor.copy(alpha = 0.55f), shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text(text = log.dateLabel.takeLast(5), fontSize = 14.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            text = log.dateLabel.takeLast(5),
+                            fontSize = if (spec.isCompact) 11.sp else 13.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
@@ -2134,20 +2795,28 @@ fun SingleSelectOptionCard(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
+    val spec = LocalResponsiveSpec.current
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
         color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(2.dp, if (isSelected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             RadioButton(selected = isSelected, onClick = onClick, colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.secondary))
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(text = label, fontSize = 18.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium, color = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                fontSize = if (spec.isCompact) 16.sp else 18.sp,
+                lineHeight = 22.sp,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                color = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
@@ -2157,13 +2826,14 @@ fun AccessibleBottomNavigationBar(
     currentTab: AppTab,
     onSelectTab: (AppTab) -> Unit
 ) {
+    val spec = LocalResponsiveSpec.current
     Surface(
         modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
         tonalElevation = 6.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         NavigationBar(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 90.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = if (spec.isCompact) 72.dp else 80.dp),
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface
         ) {
@@ -2179,9 +2849,23 @@ fun AccessibleBottomNavigationBar(
                 NavigationBarItem(
                     selected = isSelected,
                     onClick = { onSelectTab(tab) },
-                    modifier = Modifier.defaultMinSize(minWidth = 64.dp, minHeight = 64.dp),
-                    icon = { Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(32.dp)) },
-                    label = { Text(text = tab.title, fontSize = 15.sp, fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold) },
+                    icon = {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(if (spec.isCompact) 24.dp else 28.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = tab.title,
+                            fontSize = if (spec.isCompact) 11.sp else 13.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.onSecondary,
                         selectedTextColor = MaterialTheme.colorScheme.secondary,
@@ -2202,35 +2886,53 @@ fun SpeechTaskCreationSection(
     onCommitVoiceTask: () -> Unit,
     onLaunchSpeech: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val spec = LocalResponsiveSpec.current
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Button(
             onClick = onLaunchSpeech,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onSecondary),
             shape = RoundedCornerShape(20.dp),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            Icon(imageVector = Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(36.dp))
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(text = "點擊語音建立任務", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Icon(imageVector = Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(28.dp))
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "點擊語音建立任務",
+                fontSize = if (spec.isCompact) 18.sp else 20.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = voiceInputText,
                 onValueChange = onUpdateVoiceInput,
-                modifier = Modifier.weight(1f).heightIn(min = 64.dp),
-                placeholder = { Text(text = "或在此打字輸入任務...", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)) },
-                textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 20.sp),
+                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                singleLine = true,
+                placeholder = {
+                    Text(
+                        text = "或在此打字輸入任務...",
+                        fontSize = if (spec.isCompact) 15.sp else 17.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
+                },
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = if (spec.isCompact) 16.sp else 18.sp),
                 shape = RoundedCornerShape(16.dp)
             )
             Button(
                 onClick = onCommitVoiceTask,
                 enabled = voiceInputText.isNotBlank(),
-                modifier = Modifier.defaultMinSize(minWidth = 64.dp, minHeight = 64.dp),
+                modifier = Modifier.size(56.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary),
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(16.dp),
+                contentPadding = PaddingValues(0.dp)
             ) {
-                Icon(imageVector = Icons.Default.Add, contentDescription = "確認新增", modifier = Modifier.size(32.dp))
+                Icon(imageVector = Icons.Default.Add, contentDescription = "確認新增", modifier = Modifier.size(28.dp))
             }
         }
     }
@@ -2242,30 +2944,48 @@ fun ProminentUndoCard(
     onUndo: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val spec = LocalResponsiveSpec.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(2.dp, MaterialTheme.colorScheme.secondary),
         shape = RoundedCornerShape(20.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "防呆提醒", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+        Column(modifier = Modifier.fillMaxWidth().padding(spec.cardPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "防呆提醒",
+                    fontSize = spec.bodySize,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.weight(1f)
+                )
                 IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-                    Icon(imageVector = Icons.Default.Close, contentDescription = "關閉提示", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(28.dp))
+                    Icon(imageVector = Icons.Default.Close, contentDescription = "關閉提示", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(26.dp))
                 }
             }
-            Text(text = undoAction.message, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth())
+            Text(
+                text = undoAction.message,
+                fontSize = spec.bodySize,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.fillMaxWidth()
+            )
             Button(
                 onClick = onUndo,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onSecondary),
                 shape = RoundedCornerShape(16.dp),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
             ) {
-                Icon(imageVector = Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(28.dp))
+                Icon(imageVector = Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(24.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(text = "一鍵復原", fontSize = 20.sp, fontWeight = FontWeight.Black)
+                Text(text = "一鍵復原", fontSize = spec.buttonTextSize, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
             }
         }
     }
@@ -2277,6 +2997,7 @@ fun AccessibleTaskCard(
     onToggle: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val spec = LocalResponsiveSpec.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -2293,9 +3014,9 @@ fun AccessibleTaskCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(if (spec.isCompact) 14.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 左側勾選框 (大小適中，觸控範圍 >= 48dp)
             OutlinedButton(
@@ -2322,7 +3043,7 @@ fun AccessibleTaskCard(
                         imageVector = Icons.Default.Check,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
@@ -2334,7 +3055,7 @@ fun AccessibleTaskCard(
             ) {
                 Text(
                     text = task.title,
-                    fontSize = 18.sp,
+                    fontSize = if (spec.isCompact) 16.sp else 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (task.isCompleted) {
                         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
@@ -2342,7 +3063,7 @@ fun AccessibleTaskCard(
                         MaterialTheme.colorScheme.onSurface
                     },
                     textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                    lineHeight = 24.sp
+                    lineHeight = if (spec.isCompact) 22.sp else 24.sp
                 )
 
                 if (task.isCompleted) {
@@ -2352,9 +3073,11 @@ fun AccessibleTaskCard(
                     ) {
                         Text(
                             text = "已完成",
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.secondary,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
@@ -2391,38 +3114,64 @@ fun FlexibleRestPromptDialog(
     onPostpone: (Int) -> Unit,
     onStartGuide: () -> Unit
 ) {
-    Dialog(onDismissRequest = { onPostpone(10) }, properties = DialogProperties(dismissOnClickOutside = true, dismissOnBackPress = true)) {
+    val spec = LocalResponsiveSpec.current
+    Dialog(
+        onDismissRequest = { onPostpone(10) },
+        properties = DialogProperties(
+            dismissOnClickOutside = true,
+            dismissOnBackPress = true,
+            usePlatformDefaultWidth = false
+        )
+    ) {
         Surface(
-            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(spec.cardPadding),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                Text(text = "該讓眼睛與手腕放鬆囉", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
-                Text(text = "這是一份無罪惡感、完全彈性的休息提示。選擇最適合您目前的步調：", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
-                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                Text(
+                    text = "該讓眼睛與手腕放鬆囉",
+                    fontSize = if (spec.isCompact) 20.sp else 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "這是一份無罪惡感、完全彈性的休息提示。選擇最適合您目前的步調：",
+                    fontSize = spec.bodySize,
+                    lineHeight = 22.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Button(
                         onClick = onStartGuide,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onSecondary),
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)
+                        shape = RoundedCornerShape(18.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
                     ) {
-                        Text(text = "開始眼睛與關節放鬆", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "開始眼睛與關節放鬆", fontSize = spec.buttonTextSize, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                     Button(
                         onClick = { onPostpone(10) },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary),
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)
+                        shape = RoundedCornerShape(18.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
                     ) {
-                        Text(text = "彈性延後 10 分鐘", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "彈性延後 10 分鐘", fontSize = spec.buttonTextSize, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -2438,6 +3187,7 @@ fun AccessibleTopBar(
     onToggleHighContrast: () -> Unit,
     onOpenRestPrompt: () -> Unit
 ) {
+    val spec = LocalResponsiveSpec.current
     Surface(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,
@@ -2445,32 +3195,69 @@ fun AccessibleTopBar(
         modifier = Modifier.fillMaxWidth().statusBarsPadding()
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spec.screenHorizontalPadding, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = "無障礙健康看板", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp), color = MaterialTheme.colorScheme.primary)
-                Text(text = "${currentTab.title} | ${if (isHighContrast) "戶外高對比" else "護眼暖色"}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
+                Text(
+                    text = "無障礙健康看板",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontSize = if (spec.isCompact) 20.sp else 24.sp,
+                        lineHeight = if (spec.isCompact) 26.sp else 30.sp
+                    ),
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${currentTab.title} · ${if (isHighContrast) "戶外高對比" else "護眼暖色"}",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = if (spec.isCompact) 13.sp else 15.sp,
+                        lineHeight = 18.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Button(
                     onClick = onOpenRestPrompt,
-                    modifier = Modifier.heightIn(min = 64.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .semantics { contentDescription = "開啟休息提醒" },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onSecondary),
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                 ) {
-                    Icon(imageVector = Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(28.dp))
+                    Icon(imageVector = Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(24.dp))
                 }
                 Button(
                     onClick = onToggleHighContrast,
-                    modifier = Modifier.heightIn(min = 64.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics {
+                            contentDescription = if (isHighContrast) "目前為戶外高對比模式，點擊切換為護眼暖色模式" else "目前為護眼暖色模式，點擊切換為戶外高對比模式"
+                        },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = if (spec.isCompact) 12.dp else 14.dp, vertical = 10.dp)
                 ) {
-                    Text(text = if (isHighContrast) "戶外模" else "暖色模", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (isHighContrast) "戶外" else "暖色",
+                        fontSize = if (spec.isCompact) 14.sp else 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }

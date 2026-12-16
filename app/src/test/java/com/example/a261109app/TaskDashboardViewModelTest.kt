@@ -7,6 +7,8 @@ import com.example.a261109app.model.JointStatus
 import com.example.a261109app.model.LogSubTab
 import com.example.a261109app.model.RelaxationStatus
 import com.example.a261109app.model.RestTimerState
+import com.example.a261109app.ui.MapSelectionState
+import com.example.a261109app.ui.NearbyPlace
 import com.example.a261109app.ui.TaskDashboardViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -171,5 +173,36 @@ class TaskDashboardViewModelTest {
         val targetLog = state.fatigueHistoryLogs.last()
         viewModel.selectComparisonTargetLog(targetLog)
         assertEquals(targetLog.id, viewModel.uiState.value.comparisonTargetLog?.id)
+    }
+
+    @Test
+    fun mapSelectionState_defaultStationOriginAndResetOriginFlow() {
+        val station = NearbyPlace("station", "嘉義火車站", "交通樞紐", "嘉義市西區中山路528號", 23.4791, 120.4414, 4.3)
+        val cafe = NearbyPlace("cafe1", "驛前咖啡館", "咖啡廳", "步行2分", 23.4785, 120.4405, 4.7)
+        val park = NearbyPlace("park1", "檜意森活村散步區", "休閒公園", "林森東路1號", 23.4820, 120.4540, 4.6)
+
+        val initial = MapSelectionState(origin = station)
+        assertEquals(station.id, initial.origin.id)
+        assertNull(initial.destination)
+
+        val withCafe = initial.onPlaceTapped(cafe)
+        assertEquals(station.id, withCafe.origin.id)
+        assertEquals(cafe.id, withCafe.destination?.id)
+
+        val withPark = withCafe.onPlaceTapped(park)
+        assertEquals(station.id, withPark.origin.id)
+        assertEquals(park.id, withPark.destination?.id)
+
+        val selectingOrigin = withPark.toggleSelectingOrigin()
+        assertTrue(selectingOrigin.isSelectingOrigin)
+
+        val changedOrigin = selectingOrigin.onPlaceTapped(park)
+        assertEquals(park.id, changedOrigin.origin.id)
+        assertNull(changedOrigin.destination)
+        assertFalse(changedOrigin.isSelectingOrigin)
+
+        val reset = changedOrigin.resetToDefaultOrigin(station)
+        assertEquals(station.id, reset.origin.id)
+        assertNull(reset.destination)
     }
 }
